@@ -1,10 +1,23 @@
 #include <QCoreApplication>
 #include <QDebug>
+#include <QNetworkReply>
 
 #include "infrastructure/update/updatechecker.h"
 
 namespace
 {
+bool skipsAutomaticChecksWhenDisabled()
+{
+    UpdateChecker checker;
+    int changes = 0;
+    QObject::connect(&checker, &UpdateChecker::versionInfoChanged, [&]() { ++changes; });
+    checker.checkAtStartup(false);
+    const auto &versions = checker.versionInfo();
+    return checker.findChildren<QNetworkReply *>().isEmpty()
+        && changes == 1 && versions.uiLatest == "已禁用"
+        && versions.coreLatest == "已禁用" && versions.coreVersion == "未知";
+}
+
 bool normalizesTags()
 {
     const bool passed =
@@ -82,7 +95,8 @@ bool comparesVersions()
 int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
-    return normalizesTags()
+    return skipsAutomaticChecksWhenDisabled()
+        && normalizesTags()
         && validatesReleaseResponses()
         && comparesVersions() ? 0 : 1;
 }

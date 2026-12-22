@@ -32,9 +32,8 @@ public:
     explicit UpdateChecker(QObject *parent = nullptr);
 
     const VersionInfo &versionInfo() const;
-    void markDisabled();
+    void checkAtStartup(bool enabled);
     void check();
-    void checkUi();
 
     static QString normalizeVersionTag(const QString &tag);
     static std::optional<QString> parseReleaseVersion(const QByteArray &payload);
@@ -46,9 +45,11 @@ signals:
     void uiUpdateAvailable(const QString &version);
 
 private:
+    void checkUi();
     void handleUiReply(QNetworkReply *reply);
     void handleCoreReply(QNetworkReply *reply);
 
+    bool queryingVersion = false;
     VersionInfo versions;
     QNetworkAccessManager *uiNetworkManager;
     QNetworkAccessManager *coreNetworkManager;

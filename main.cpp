@@ -1,3 +1,9 @@
+#include "infrastructure/settings/profilesecrets.h"
+#ifdef Q_OS_MACOS
+#include <QDir>
+#include <QStandardPaths>
+#include "infrastructure/platform/macoskeychain.h"
+#endif
 #include <QApplication>
 #include <QDebug>
 #include <QLibraryInfo>
@@ -51,6 +57,11 @@ int main(int argc, char *argv[])
     else
         qDebug() << "Failed to load transaction file for" << translateModule;
 
+#ifdef Q_OS_MACOS
+    MacOSKeychain keychain;
+    ProfileSecrets::configure(&keychain,
+        QDir(QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)).filePath("profiles"));
+#endif
     MainWindow mainWindow(&applicationLogger, &applicationLogFile);
 
     QObject::connect(&app, &SingleApplication::aboutToQuit, &mainWindow, &MainWindow::cleanUpWhenQuit);

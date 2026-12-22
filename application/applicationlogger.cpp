@@ -100,12 +100,8 @@ void ApplicationLogger::appendCoreOutput(const QString &output)
     }
 
     QStringList lines = output.split('\n', Qt::KeepEmptyParts);
-    static const QRegularExpression sensitiveValue(
-        QStringLiteral(R"((\b(?:TWFID|Token|Server session ID)\s*:\s*)\S+)"),
-        QRegularExpression::CaseInsensitiveOption);
     for (QString &line : lines)
     {
-        line.replace(sensitiveValue, QStringLiteral("\\1[已隐藏]"));
         line.prepend("[CORE] ");
     }
     publishEntry(lines.join('\n'));
@@ -133,8 +129,20 @@ void ApplicationLogger::appendQtMessage(QtMsgType type, const QString &message)
 
 void ApplicationLogger::publishEntry(const QString &entry)
 {
-    emit entryAdded(entry);
-    writeStandardOutput(entry);
+    // Sanitize before the UI, log file and stdout receive their shared entry.
+    static const QRegularExpression sensitiveUrl(
+        QStringLiteral(R"(\b(?:ss://|(?:https?|socks5?h?)://(?=\S*[@?#]))\S+)"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression sensitiveValue(
+        QStringLiteral(R"((\b(?:TWFID|Token|Server session ID|CSRF[ \t]+Code|svpn_req_randcode|)"
+                       R"(password|totp-secret|ticket|access_token|refresh_token))"
+                       R"([ \t]*[:=][ \t]*)(?:"[^"\r\n]*"|'[^'\r\n]*'|\S+))"),
+        QRegularExpression::CaseInsensitiveOption);
+    QString safe = entry;
+    safe.replace(sensitiveUrl, QStringLiteral("[已隐藏链接]"));
+    safe.replace(sensitiveValue, QStringLiteral("\\1[已隐藏]"));
+    emit entryAdded(safe);
+    writeStandardOutput(safe);
 }
 
 void ApplicationLogger::writeStandardOutput(const QString &output)

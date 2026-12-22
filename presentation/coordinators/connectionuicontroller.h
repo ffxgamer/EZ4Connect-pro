@@ -11,6 +11,7 @@
 #include <memory>
 
 #include "core/connectionerror.h"
+#include "infrastructure/settings/profilesecrets.h"
 
 class QAction;
 class ApplicationLogger;
@@ -61,11 +62,9 @@ signals:
 private:
     void handleConnectClicked();
     void handleProxyClicked();
-    void startConnection(
-        const QString &username,
-        const QString &password,
-        const QString &phone = QString()
-    );
+    void enableProxy();
+    std::optional<ProfileSecrets> readCredentials();
+    void startConnection(const ProfileSecrets &credentials, const QString &phone = QString());
     void showConnectionError(ZJU_ERROR error);
     QSettings *settings() const;
     QSettings *connectionSettings() const;
@@ -87,8 +86,8 @@ private:
     QString restoreProxyConfigPath;
     QElapsedTimer reconnectNoticeTimer;
     quint64 connectionGeneration = 0;
+    bool enableProxyWhenReady = false;
     bool switchingConnection = false;
-    bool proxyClearAttempted = false;
 };
 
 #endif // CONNECTIONUICONTROLLER_H

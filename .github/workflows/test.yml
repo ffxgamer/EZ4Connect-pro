@@ -1,0 +1,94 @@
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            host: linux
+            arch: linux_gcc_64
+            modules: qt5compat qtpositioning qtserialport qtwebchannel qtwebengine
+          - os: macos-15
+            host: mac
+            arch: clang_64
+            modules: qt5compat qtpositioning qtwebchannel qtwebengine
+          - os: windows-latest
+            host: windows
+            arch: win64_msvc2022_64
+            modules: qt5compat qtpositioning qtwebchannel qtwebengine
+          - os: windows-11-arm
+            host: windows_arm64
+            arch: win64_msvc2022_arm64
+            modules: qt5compat qtpositioning qtwebchannel qtwebengine
+            aqtsource: git+https://github.com/miurahr/aqtinstall.git
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.10.3'
+          target: desktop
+          host: ${{ matrix.host }}
+          arch: ${{ matrix.arch }}
+          modules: ${{ matrix.modules }}
+          aqtsource: ${{ matrix.aqtsource }}
+          cache: true
+          cache-key-prefix: install-qt-action-${{ matrix.arch }}
+      - name: Configure
+        run: cmake -S . -B build -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+      - name: Build client and tests
+        run: cmake --build build --config Release --parallel 3
+      - name: Run tests
+        run: ctest --test-dir build --build-config Release --timeout 60 --output-on-failure
+      - name: Smoke test Windows client with deployed Qt libraries
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $stage = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/ez4-smoke"
+          Copy-Item build/Release/EZ4Connect.exe, resource/qt.conf -Destination $stage
+          Set-Location $stage
+          windeployqt.exe --release EZ4Connect.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Qt deployment failed' }
+
+          # Start offline without the build-time Qt directories on PATH.
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          Remove-Item Env:QT_PLUGIN_PATH -ErrorAction SilentlyContinue
+          @'
+          [Common]
+          ConfigVersion=8
+          CheckUpdateAfterStart=false
+          ConnectAfterStart=false
+          AutoSetProxy=false
+          [ZJUConnect]
+          ServerAddress=127.0.0.1
+          ServerPort=443
+          '@ | Set-Content profile.ini -Encoding utf8
+          $app = Start-Process .\EZ4Connect.exe -ArgumentList '--config-path=profile.ini' -PassThru
+          try {
+            if (!$app.WaitForInputIdle(30000)) { throw 'Client did not become idle' }
+            $deadline = (Get-Date).AddSeconds(30)
+            do {
+              Start-Sleep -Milliseconds 250
+              $app.Refresh()
+              if ($app.HasExited) { throw "Client exited at startup ($($app.ExitCode))" }
+            } until ($app.MainWindowTitle -eq 'EZ4Connect Pro' -or (Get-Date) -gt $deadline)
+            if ($app.MainWindowTitle -ne 'EZ4Connect Pro') { throw 'Main window not found' }
+            if (!$app.CloseMainWindow() -or !$app.WaitForExit(10000) -or $app.ExitCode -ne 0) {
+              throw 'Client did not exit cleanly'
+            }
+          } finally {
+            if (!$app.HasExited) { $app.Kill() }
+          }

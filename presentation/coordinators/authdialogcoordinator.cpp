@@ -346,7 +346,7 @@ void AuthDialogCoordinator::requestSsoLogin()
         ssoUrl = serverUrl.resolved(QUrl(ssoUrl)).toString();
     }
 
-    qInfo().noquote() << QStringLiteral("单点登录：") + ssoUrl;
+    qInfo().noquote() << QStringLiteral("正在打开单点登录页面");
     ssoLoginWebView = new SsoLoginWebView(parentWidget);
     ssoLoginWebView->setAttribute(Qt::WA_DeleteOnClose);
     ssoLoginWebView->setCallbackServerUrl(serverUrl);

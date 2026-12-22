@@ -5,6 +5,32 @@
 
 namespace
 {
+bool networkRecoveryHonorsIntentAndBackoff()
+{
+    ConnectionSessionState session;
+    session.requestStart({true, 1000});
+    session.connectionEstablished();
+    if (!session.requestNetworkRestart() || session.requestNetworkRestart()) return false;
+    for (const int delay : {1000, 2000, 4000, 8000, 16000, 32000, 60000, 60000})
+    {
+        if (session.processFinished() != ProcessFinishAction::Reconnect
+            || session.reconnectDelayMs() != delay) return false;
+        session.beginReconnect();
+        session.connectionEstablished();
+    }
+    session.markStable();
+    if (session.processFinished() != ProcessFinishAction::Reconnect || session.reconnectDelayMs() != 1000)
+        return false;
+    session.beginReconnect();
+    session.connectionEstablished();
+    session.requestNetworkRestart();
+    session.requestStop();
+    if (session.processFinished() != ProcessFinishAction::Complete) return false;
+    session.requestStart({false, 1000});
+    session.connectionEstablished();
+    return !session.requestNetworkRestart();
+}
+
 bool normalLifecycle()
 {
     ConnectionSessionState session;
@@ -115,7 +141,7 @@ bool establishedConnectionEndsAsInterrupted()
 int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
-    return normalLifecycle()
+    return networkRecoveryHonorsIntentAndBackoff() && normalLifecycle()
         && reconnectsOnlyEligibleFailures()
         && keepsFirstErrorAndCancelsPendingReconnect()
         && establishedConnectionEndsAsInterrupted()

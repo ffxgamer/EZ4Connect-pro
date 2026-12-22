@@ -44,6 +44,28 @@ public:
     }
 };
 
+bool networkChangesRespectManualStop()
+{
+    auto *core = new FakeCoreProcess;
+    ConnectionSession session(core);
+    session.setNetworkAvailable(false);
+    session.start({}, {true, 1000});
+    core->establishConnection();
+    session.setNetworkAvailable(true);
+    if (core->stopCalls) return false; // A manual connection started during settling.
+
+    session.setNetworkAvailable(false);
+    if (core->stopCalls) return false;
+    session.setNetworkAvailable(true);
+    session.networkChanged();
+    if (core->stopCalls != 1) return false;
+    core->complete();
+    if (session.state() != ConnectionState::Reconnecting) return false;
+    session.stop();
+    session.networkChanged();
+    return !session.isActive() && core->startCalls == 1;
+}
+
 bool delegatesProcessLifecycleThroughPort()
 {
     auto *coreProcess = new FakeCoreProcess();
@@ -163,7 +185,7 @@ bool cancelledInteractiveInputSubmitsNewlineBeforeStopping()
 int main(int argc, char *argv[])
 {
     QCoreApplication application(argc, argv);
-    return delegatesProcessLifecycleThroughPort()
+    return networkChangesRespectManualStop() && delegatesProcessLifecycleThroughPort()
         && distinguishesInterruptedConnectionFromStartupFailure()
         && emptySudoPasswordStopsTheSession()
         && cancelledInteractiveInputSubmitsNewlineBeforeStopping() ? 0 : 1;

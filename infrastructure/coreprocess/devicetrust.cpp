@@ -1,8 +1,6 @@
 #include "devicetrust.h"
 
-#include <QProcess>
-
-#include <stdexcept>
+#include <utility>
 
 #include "infrastructure/coreprocess/coreexecutable.h"
 #include "infrastructure/storage/applicationpaths.h"
@@ -13,12 +11,14 @@ void DeviceTrust::set(
     const QString &server,
     int port,
     const QString &profileId,
-    bool trusted
+    bool trusted,
+    std::function<void(const QString &error)> complete
 )
 {
     if (protocol != "atrust")
     {
-        throw std::runtime_error("授信设备功能仅支持 aTrust");
+        complete(QStringLiteral("授信设备功能仅支持 aTrust"));
+        return;
     }
 
     QStringList arguments;
@@ -37,23 +37,11 @@ void DeviceTrust::set(
     arguments << "-client-data-file" << ApplicationPaths::clientDataFile(profileId);
     arguments << (trusted ? "-trust-device" : "-untrust-device");
 
-    QProcess process(parent);
-    process.start(CoreExecutable::path(), arguments);
-    if (!process.waitForStarted())
-    {
-        throw std::runtime_error("核心无法启动");
-    }
-    if (!process.waitForFinished())
-    {
-        throw std::runtime_error("核心运行超时");
-    }
-
-    const QByteArray errorOutput = process.readAllStandardError();
-    const QByteArray expected =
-        trusted ? QByteArray("Device trusted successfully")
-                : QByteArray("Device untrusted successfully");
-    if (!errorOutput.contains(expected))
-    {
-        throw std::runtime_error(errorOutput);
-    }
+    CoreExecutable::run(parent, CoreExecutable::path(), arguments, 30000,
+                        [trusted, complete = std::move(complete)](const CoreExecutable::Result &result) {
+        const auto expected = trusted ? "Device trusted successfully" : "Device untrusted successfully";
+        if (!result.error.isEmpty()) complete(result.error);
+        else if (!result.diagnostics.contains(expected)) complete(QStringLiteral("核心未确认授信状态，请检查登录状态后重试。"));
+        else complete({});
+    });
 }

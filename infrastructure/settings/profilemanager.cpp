@@ -1,4 +1,5 @@
 #include "profilemanager.h"
+#include "profilesecrets.h"
 
 #include <QDir>
 #include <QFile>
@@ -117,10 +118,10 @@ QString ProfileManager::createProfile(const QString &requestedName, const QStrin
 
     if (!sourcePath.isEmpty() && QFileInfo::exists(sourcePath))
     {
-        if (QFile::exists(path))
-        {
-            QFile::remove(path);
-        }
+        // A Keychain item belongs to exactly one profile. Never duplicate its reference.
+        QSettings source(sourcePath, QSettings::IniFormat);
+        if (source.contains(ProfileSecrets::reference) || source.status() != QSettings::NoError)
+            return {};
         if (!QFile::copy(sourcePath, path))
         {
             return QString();

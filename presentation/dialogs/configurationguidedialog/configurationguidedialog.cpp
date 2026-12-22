@@ -1,3 +1,4 @@
+#include "infrastructure/settings/profilesecrets.h"
 #include "configurationguidedialog.h"
 
 #include <QCheckBox>
@@ -116,15 +117,18 @@ ConfigurationGuideDialog::ConfigurationGuideDialog(
         easyconnectAuthType != "certificate"
     );
 
-    usernameLineEdit->setText(
-        sourceSettings->value("Credential/Username").toString()
-    );
-    passwordLineEdit->setText(QByteArray::fromBase64(
-        sourceSettings->value("Credential/Password").toByteArray()
-    ));
-    totpSecretLineEdit->setText(
-        sourceSettings->value("Credential/TOTPSecret").toString()
-    );
+    const auto credentials = ProfileSecrets::read(*sourceSettings);
+    if (!credentials)
+    {
+        QMessageBox::warning(this, "无法读取凭据", "请检查钥匙串权限和配置的服务器地址。");
+        pages->setEnabled(false);
+        backButton->setEnabled(false);
+        nextButton->setEnabled(false);
+        return;
+    }
+    usernameLineEdit->setText(credentials->username);
+    passwordLineEdit->setText(credentials->password);
+    totpSecretLineEdit->setText(credentials->totp);
     certificateTotpSecretLineEdit->setText(totpSecretLineEdit->text());
     countryCodeLineEdit->setText(
         sourceSettings->value("ZJUConnect/PhoneCountryCode", "86").toString()
@@ -135,41 +139,21 @@ ConfigurationGuideDialog::ConfigurationGuideDialog(
     certificateFileLineEdit->setText(
         sourceSettings->value("Credential/CertFile").toString()
     );
-    certificatePasswordLineEdit->setText(QByteArray::fromBase64(
-        sourceSettings->value("Credential/CertPassword").toByteArray()
-    ));
+    certificatePasswordLineEdit->setText(credentials->certPassword);
 
     updateProtocolPage();
     updateNavigation();
 }
 
-void ConfigurationGuideDialog::applyTo(QSettings &settings) const
+bool ConfigurationGuideDialog::applyTo(QSettings &settings) const
 {
-    settings.setValue(
-        "ZJUConnect/ServerAddress",
-        serverAddressLineEdit->text().trimmed()
-    );
+    const ProfileSecrets credentials{usernameLineEdit->text().trimmed(), passwordLineEdit->text(),
+        totpSecretLineEdit->text().trimmed(), certificatePasswordLineEdit->text()};
+    const auto server = serverAddressLineEdit->text().trimmed();
+    if (!credentials.save(settings, server, serverPortSpinBox->value())) return false;
+    settings.setValue("ZJUConnect/ServerAddress", server);
     settings.setValue("ZJUConnect/ServerPort", serverPortSpinBox->value());
-    settings.setValue(
-        "Credential/Username",
-        usernameLineEdit->text().trimmed()
-    );
-    settings.setValue(
-        "Credential/Password",
-        QString(passwordLineEdit->text().toUtf8().toBase64())
-    );
-    settings.setValue(
-        "Credential/TOTPSecret",
-        totpSecretLineEdit->text().trimmed()
-    );
-    settings.setValue(
-        "Credential/CertFile",
-        certificateFileLineEdit->text().trimmed()
-    );
-    settings.setValue(
-        "Credential/CertPassword",
-        QString(certificatePasswordLineEdit->text().toUtf8().toBase64())
-    );
+    settings.setValue("Credential/CertFile", certificateFileLineEdit->text().trimmed());
     settings.setValue(
         "ZJUConnect/PhoneCountryCode",
         countryCodeLineEdit->text().trimmed()
@@ -197,6 +181,7 @@ void ConfigurationGuideDialog::applyTo(QSettings &settings) const
         );
     }
     settings.sync();
+    return settings.status() == QSettings::NoError;
 }
 
 QWidget *ConfigurationGuideDialog::createServerPage()

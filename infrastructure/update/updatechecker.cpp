@@ -146,8 +146,13 @@ const VersionInfo &UpdateChecker::versionInfo() const
     return versions;
 }
 
-void UpdateChecker::markDisabled()
+void UpdateChecker::checkAtStartup(bool enabled)
 {
+    if (enabled)
+    {
+        check();
+        return;
+    }
     versions.uiLatest = QStringLiteral("已禁用");
     versions.coreLatest = QStringLiteral("已禁用");
     emit versionInfoChanged(versions);
@@ -155,18 +160,26 @@ void UpdateChecker::markDisabled()
 
 void UpdateChecker::check()
 {
-    try
+    if (!queryingVersion)
     {
-        versions.coreVersion = CoreExecutable::version(this);
-        qInfo().noquote() << "检查核心版本成功：" + versions.coreVersion;
+        queryingVersion = true;
+        CoreExecutable::run(this, CoreExecutable::path(), {"-version"}, 5000,
+                            [this](const CoreExecutable::Result &result) {
+            queryingVersion = false;
+            const QByteArray prefix("ZJU Connect v");
+            const auto version = result.output.mid(prefix.size()).trimmed();
+            if (result.error.isEmpty() && result.output.startsWith(prefix)
+                && !version.isEmpty() && !version.contains('\n') && version.size() <= 100)
+                versions.coreVersion = QString::fromUtf8(version);
+            else
+            {
+                versions.coreVersion = QStringLiteral("错误");
+                qWarning().noquote() << "检查核心版本失败" << (result.error.isEmpty()
+                    ? QStringLiteral("无法解析版本号") : result.error);
+            }
+            emit versionInfoChanged(versions);
+        });
     }
-    catch (const std::runtime_error &error)
-    {
-        qWarning().noquote() << "检查核心版本失败：" + QString(error.what());
-        versions.coreVersion = QStringLiteral("错误");
-    }
-    emit versionInfoChanged(versions);
-
     checkUi();
     coreNetworkManager->get(QNetworkRequest(
         QUrl(

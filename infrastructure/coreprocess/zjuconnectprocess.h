@@ -2,6 +2,7 @@
 #define ZJUCONNECTPROCESS_H
 
 #include <QtCore>
+#include <memory>
 
 #include "application/coreprocess.h"
 #include "infrastructure/coreprocess/coreoutputbuffer.h"
@@ -27,10 +28,11 @@ private:
     void processOutput(CoreOutputBuffer &buffer, const QByteArray &data, bool flushPending = false);
 
     void processOutputLines(const QList<QByteArray> &lines);
+    void processMessages(const QStringList &outputLines);
 
     QProcess *zjuConnectProcess;
 
-    QTemporaryDir *tempDir = nullptr;
+    std::unique_ptr<QTemporaryDir> tempDir;
 
     CoreOutputBuffer standardOutputBuffer;
     CoreOutputBuffer standardErrorBuffer;

@@ -13,6 +13,9 @@ env:
   DISPLAY_NAME: 'EZ4Connect Pro'
 
 jobs:
+  tests:
+    uses: ./.github/workflows/test.yml
+
   metadata:
     runs-on: ubuntu-latest
     outputs:
@@ -53,6 +56,11 @@ jobs:
           cache-dependency-path: zju-core/go.sum
       - name: Apply core shutdown fix
         run: git -C zju-core apply "$GITHUB_WORKSPACE/patches/zju-connect-v1.3.1-shutdown.patch"
+      - name: Test patched VPN core
+        working-directory: zju-core
+        run: |
+          grep -q 'EZ4PRO_TRAFFIC' main.go
+          CGO_ENABLED=0 go test ./client ./client/easyconnect -run 'Traffic|Terminal' -count=1
       - name: Build VPN cores
         run: |
           set -euo pipefail
@@ -398,6 +406,7 @@ jobs:
 
   release:
     needs:
+      - tests
       - metadata
       - build-windows-x64
       - build-windows-arm64

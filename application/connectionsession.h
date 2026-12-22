@@ -17,6 +17,9 @@ public:
 
     bool start(const ConnectionProfile &profile, const ReconnectPolicy &policy);
     void stop();
+    void setNetworkAvailable(bool available);
+    void networkChanged();
+    const ConnectionEndpoint &endpoint() const { return currentProfile.endpoint; }
     void submitInput(const QByteArray &data);
     void cancelInteractiveInput();
     void submitSudoPassword(const QString &password, bool remember);
@@ -47,6 +50,10 @@ private:
 
     CoreProcess *coreProcess;
     QTimer reconnectTimer;
+    QTimer stableTimer;
+    QTimer restartDeadline;
+    bool networkAvailable = true;
+    bool restartOnRecovery = false;
     ConnectionSessionState sessionState;
     ConnectionProfile currentProfile;
     QString savedSudoPassword;

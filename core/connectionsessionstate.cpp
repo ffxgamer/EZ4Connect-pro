@@ -1,5 +1,7 @@
 #include "connectionsessionstate.h"
 
+#include <algorithm>
+
 ConnectionState ConnectionSessionState::state() const
 {
     return currentState;
@@ -25,7 +27,9 @@ bool ConnectionSessionState::wantsConnection() const
 
 int ConnectionSessionState::reconnectDelayMs() const
 {
-    return reconnectPolicy.delayMs;
+    const int base = std::clamp(reconnectPolicy.delayMs, 1000, 86400000);
+    const int multiplier = 1 << std::clamp(attempts - 1, 0, 6);
+    return static_cast<int>(std::min<long long>(1LL * base * multiplier, std::max(base, 60000)));
 }
 
 bool ConnectionSessionState::requestStart(const ReconnectPolicy &policy)
@@ -36,6 +40,8 @@ bool ConnectionSessionState::requestStart(const ReconnectPolicy &policy)
     }
 
     reconnectPolicy = policy;
+    attempts = 0;
+    previouslyConnected = false;
     desiredConnected = true;
     currentError = ZJU_ERROR::NONE;
     currentState = ConnectionState::Starting;
@@ -47,7 +53,16 @@ void ConnectionSessionState::connectionEstablished()
     if (currentState == ConnectionState::Starting)
     {
         currentState = ConnectionState::Running;
+        previouslyConnected = true;
     }
+}
+
+bool ConnectionSessionState::requestNetworkRestart()
+{
+    if (currentState != ConnectionState::Running || !desiredConnected || !reconnectPolicy.enabled
+        || currentError != ZJU_ERROR::NONE) return false;
+    currentState = ConnectionState::Stopping;
+    return true;
 }
 
 void ConnectionSessionState::recordError(ZJU_ERROR error)
@@ -79,8 +94,9 @@ ProcessFinishAction ConnectionSessionState::processFinished()
     const bool connectionWasEstablished = currentState == ConnectionState::Running;
     if (desiredConnected
         && reconnectPolicy.enabled
-        && isReconnectable(currentError))
+        && (isReconnectable(currentError) || (previouslyConnected && currentError == ZJU_ERROR::NONE)))
     {
+        attempts = std::min(attempts + 1, 7);
         currentState = ConnectionState::Reconnecting;
         return ProcessFinishAction::Reconnect;
     }

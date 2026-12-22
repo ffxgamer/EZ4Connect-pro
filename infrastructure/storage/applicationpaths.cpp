@@ -80,6 +80,7 @@ ApplicationPaths::DebugArtifactPaths ApplicationPaths::createDebugArtifactFiles(
     bool createTlsLog
 )
 {
+    if (!createPcap && !createTlsLog) return {};
     const QString baseName = QString("debug-%1-%2")
         .arg(
             safeProfileName(profileId),

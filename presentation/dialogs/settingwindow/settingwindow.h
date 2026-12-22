@@ -2,6 +2,7 @@
 #define SETTINGWINDOW_H
 
 #include <QDialog>
+#include "infrastructure/settings/profilesecrets.h"
 #include <QSettings>
 #include "ui_settingwindow.h"
 #include "presentation/dialogs/extrasettingwindow/extrasettingwindow.h"
@@ -23,7 +24,8 @@ public:
 
 private:
     void loadSettings();
-    void applySettings();
+    bool applySettings();
+    ProfileSecrets original;
     bool isAuthSettingChanged();
     bool shouldCheckCredential();
 

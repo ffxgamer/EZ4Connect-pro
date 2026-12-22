@@ -227,6 +227,30 @@ bool excludesCredentialsFromLoggableArguments()
     return safe;
 }
 
+bool keepsPrivateOptionsOutOfLogs()
+{
+    ConnectionProfile profile;
+    profile.endpoint.protocol = "atrust";
+    profile.endpoint.phone = "86-private-phone";
+    profile.proxy.shadowsocksUrl = "ss://private-ss@example.invalid";
+    profile.proxy.dialDirectProxy = "https://user:private-password@example.invalid";
+    profile.behavior.keepAliveUrl = "https://example.invalid/?token=private-token";
+    profile.extraArguments = "-password private-extra --token=private-key";
+    const CoreCommand command = CoreCommandBuilder::build(profile);
+    if (command.loggableCommandLine().contains("private-")
+        || !command.arguments.contains(profile.endpoint.phone)
+        || !command.arguments.contains(profile.proxy.shadowsocksUrl)
+        || !command.arguments.contains(profile.proxy.dialDirectProxy)
+        || !command.arguments.contains(profile.behavior.keepAliveUrl)
+        || !command.arguments.contains("private-extra")
+        || !command.arguments.contains("--token=private-key"))
+    {
+        qCritical() << "private options must reach the core only";
+        return false;
+    }
+    return true;
+}
+
 bool passesCredentialsAsArgumentsWhenEnabled()
 {
     ConnectionProfile profile;
@@ -332,6 +356,7 @@ int main(int argc, char *argv[])
         && addsEasyConnectOnlyOptionsForEasyConnect()
         && keepsATrustOnlyOptionsOutOfEasyConnectCommand()
         && excludesCredentialsFromLoggableArguments()
+        && keepsPrivateOptionsOutOfLogs()
         && passesCredentialsAsArgumentsWhenEnabled()
         && clearsManagedVariablesEvenWhenCredentialsAreEmpty()
         && quotesLoggableArgumentsWithoutChangingArguments()

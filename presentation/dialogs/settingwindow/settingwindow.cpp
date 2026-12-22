@@ -1,3 +1,4 @@
+#include "infrastructure/settings/profilesecrets.h"
 #include <QFileInfo>
 #include <QFileDialog>
 #include <QDesktopServices>
@@ -63,9 +64,9 @@ SettingWindow::SettingWindow(QWidget *parent, QSettings *inputSettings, const QS
                 ui->passwordLineEdit->text()
             ))
             return;
-        if (isAuthSettingChanged())
-            ApplicationPaths::clearClientData(this->profileId);
-        applySettings();
+        const bool changed = isAuthSettingChanged();
+        if (!applySettings()) return;
+        if (changed) ApplicationPaths::clearClientData(this->profileId);
         accept();
     });
 
@@ -75,9 +76,9 @@ SettingWindow::SettingWindow(QWidget *parent, QSettings *inputSettings, const QS
                 ui->passwordLineEdit->text()
             ))
             return;
-        if (isAuthSettingChanged())
-            ApplicationPaths::clearClientData(this->profileId);
-        applySettings();
+        const bool changed = isAuthSettingChanged();
+        if (!applySettings()) return;
+        if (changed) ApplicationPaths::clearClientData(this->profileId);
         loadSettings();
     });
 
@@ -87,9 +88,13 @@ SettingWindow::SettingWindow(QWidget *parent, QSettings *inputSettings, const QS
             int status = QMessageBox::warning(this, "警告", "将会重置所有设置，是否继续？", QMessageBox::Ok, QMessageBox::Cancel);
             if (status == QMessageBox::Ok)
             {
+                const QString id = settings->value(ProfileSecrets::reference).toString();
                 settings->clear();
 				DefaultSettings::reset(*settings);
 				settings->sync();
+                if (settings->status() == QSettings::NoError && ProfileSecrets::managed(*settings))
+                    ProfileSecrets::forget(id);
+                ApplicationPaths::clearClientData(this->profileId);
                 loadSettings();
             }
         });
@@ -105,9 +110,28 @@ SettingWindow::SettingWindow(QWidget *parent, QSettings *inputSettings, const QS
                     return;
                 }
                 QSettings newSettings(filename, QSettings::IniFormat);
-                for (const auto& key : newSettings.allKeys()) {
+                // Never import a reference to an existing local Keychain item.
+                if (newSettings.contains(ProfileSecrets::reference)
+                    || !newSettings.contains("ZJUConnect/ServerAddress")
+                    || newSettings.status() != QSettings::NoError)
+                {
+                    QMessageBox::warning(this, "导入失败", "请选择不含钥匙串引用的有效 VPN 配置。");
+                    return;
+                }
+                const auto credentials = ProfileSecrets::read(newSettings);
+                if (!credentials || !credentials->save(*settings,
+                        newSettings.value("ZJUConnect/ServerAddress").toString(),
+                        newSettings.value("ZJUConnect/ServerPort", 443).toInt()))
+                {
+                    QMessageBox::warning(this, "导入失败", "无法保存凭据。");
+                    return;
+                }
+                for (const auto &key : newSettings.allKeys())
+                {
+                    if (key.startsWith("Credential/") && key != "Credential/CertFile") continue;
                     settings->setValue(key, newSettings.value(key));
                 }
+                ApplicationPaths::clearClientData(this->profileId);
                 settings->sync();
                 loadSettings();
             });
@@ -124,9 +148,16 @@ SettingWindow::SettingWindow(QWidget *parent, QSettings *inputSettings, const QS
                     return;
                 }
                 settings->sync();
-                if (QFile::exists(filename))
-                    QFile::remove(filename);
-                QFile::copy(settings->fileName(), filename);
+                if (QFileInfo(filename) == QFileInfo(settings->fileName())) return;
+                QSettings target(filename, QSettings::IniFormat);
+                target.clear();
+                for (const QString &key : settings->allKeys())
+                    if (key != ProfileSecrets::reference) target.setValue(key, settings->value(key));
+                target.sync();
+                if (target.status() != QSettings::NoError)
+                    QMessageBox::warning(this, "导出失败", "无法写入配置文件。");
+                else if (settings->contains(ProfileSecrets::reference))
+                    QMessageBox::information(this, "导出完成", "导出的配置不包含钥匙串中的登录凭据。");
             });
 
     connect(ui->passwordVisibleCheckBox, &QCheckBox::checkStateChanged,
@@ -208,15 +239,17 @@ void SettingWindow::loadSettings()
         "\n程序配置文件版本：" +
         QString::number(ApplicationConstants::ConfigVersion)
     );
-    ui->usernameLineEdit->setText(settings->value("Credential/Username").toString());
-    ui->passwordLineEdit->setText(
-        QByteArray::fromBase64(settings->value("Credential/Password").toString().toUtf8())
-    );
-    ui->totpSecretLineEdit->setText(settings->value("Credential/TOTPSecret").toString());
+    const auto loaded = ProfileSecrets::read(*settings);
+    ui->buttonBox->button(QDialogButtonBox::Apply)->setEnabled(loaded.has_value());
+    ui->buttonBox->button(QDialogButtonBox::Ok)->setEnabled(loaded.has_value());
+    if (!loaded)
+        QMessageBox::warning(this, "无法读取凭据", "请检查钥匙串权限和配置的服务器地址。");
+    original = loaded.value_or(ProfileSecrets{});
+    ui->usernameLineEdit->setText(original.username);
+    ui->passwordLineEdit->setText(original.password);
+    ui->totpSecretLineEdit->setText(original.totp);
     ui->certFileLineEdit->setText(settings->value("Credential/CertFile").toString());
-    ui->certPasswordLineEdit->setText(
-        QByteArray::fromBase64(settings->value("Credential/CertPassword").toString().toUtf8())
-    );
+    ui->certPasswordLineEdit->setText(original.certPassword);
     ui->credentialsAsArgumentsCheckBox->setChecked(
         settings->value("ZJUConnect/CredentialsAsArguments", false).toBool()
     );
@@ -310,8 +343,15 @@ void SettingWindow::loadSettings()
 	ui->dnsLineEdit->setDisabled(ui->dnsAutoCheckBox->isChecked());
 }
 
-void SettingWindow::applySettings()
+bool SettingWindow::applySettings()
 {
+    const ProfileSecrets credentials{ui->usernameLineEdit->text(), ui->passwordLineEdit->text(),
+        ui->totpSecretLineEdit->text(), ui->certPasswordLineEdit->text()};
+    if (!credentials.save(*settings, ui->serverAddressLineEdit->text(), ui->serverPortSpinBox->value()))
+    {
+        QMessageBox::warning(this, "保存失败", "无法写入凭据，请检查钥匙串或配置文件权限。");
+        return false;
+    }
     ProfileManager profileManager;
     bool oldAutoStart = profileManager.autoStartEnabled();
     bool newAutoStart = ui->autoStartCheckBox->isChecked();
@@ -320,11 +360,7 @@ void SettingWindow::applySettings()
     profileManager.setAutoStartEnabled(newAutoStart);
     profileManager.setSilentStartEnabled(ui->silentStartCheckBox->isChecked());
 
-    settings->setValue("Credential/Username", ui->usernameLineEdit->text());
-    settings->setValue("Credential/Password", QString(ui->passwordLineEdit->text().toUtf8().toBase64()));
-    settings->setValue("Credential/TOTPSecret", ui->totpSecretLineEdit->text());
     settings->setValue("Credential/CertFile", ui->certFileLineEdit->text());
-    settings->setValue("Credential/CertPassword", QString(ui->certPasswordLineEdit->text().toUtf8().toBase64()));
     settings->setValue(
         "ZJUConnect/CredentialsAsArguments",
         ui->credentialsAsArgumentsCheckBox->isChecked()
@@ -415,6 +451,7 @@ void SettingWindow::applySettings()
     );
 
     settings->sync();
+    return settings->status() == QSettings::NoError;
 }
 
 bool SettingWindow::isAuthSettingChanged()
@@ -423,11 +460,11 @@ bool SettingWindow::isAuthSettingChanged()
     if (currentProtocol != settings->value("ZJUConnect/Protocol").toString() ||
         ui->serverAddressLineEdit->text() != settings->value("ZJUConnect/ServerAddress").toString() ||
         ui->serverPortSpinBox->value() != settings->value("ZJUConnect/ServerPort").toInt() ||
-        ui->usernameLineEdit->text() != settings->value("Credential/Username").toString() ||
-        ui->passwordLineEdit->text().toUtf8() != QByteArray::fromBase64(settings->value("Credential/Password").toByteArray()) ||
-        ui->totpSecretLineEdit->text() != settings->value("Credential/TOTPSecret").toString() ||
+        ui->usernameLineEdit->text() != original.username ||
+        ui->passwordLineEdit->text() != original.password ||
+        ui->totpSecretLineEdit->text() != original.totp ||
         ui->certFileLineEdit->text() != settings->value("Credential/CertFile").toString() ||
-        ui->certPasswordLineEdit->text().toUtf8() != QByteArray::fromBase64(settings->value("Credential/CertPassword").toByteArray()) ||
+        ui->certPasswordLineEdit->text() != original.certPassword ||
         ui->countryCodeLineEdit->text() != settings->value("ZJUConnect/PhoneCountryCode").toString() ||
         ui->phoneNumberLineEdit->text() != settings->value("ZJUConnect/PhoneNumber").toString())
         return true;

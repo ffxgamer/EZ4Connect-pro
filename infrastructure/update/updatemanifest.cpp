@@ -4,6 +4,15 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 
+QNetworkRequest UpdateManifest::manifestRequest()
+{
+    // The source of the expected digest must be independent of the download mirror.
+    QNetworkRequest request(QUrl(QStringLiteral(
+        "https://raw.githubusercontent.com/ffxgamer/EZ4Connect-pro/master/updates/latest.json")));
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    return request;
+}
+
 std::optional<UpdateAsset> UpdateManifest::parse(const QByteArray &payload, const QString &platform)
 {
     const QJsonDocument doc = QJsonDocument::fromJson(payload);
@@ -15,11 +24,11 @@ std::optional<UpdateAsset> UpdateManifest::parse(const QByteArray &payload, cons
     const QJsonObject entry = root.value("assets").toObject().value(platform).toObject();
     const QUrl url(entry.value("url").toString(), QUrl::StrictMode);
     const QString digest = entry.value("sha256").toString().toLower();
-    const qint64 size = static_cast<qint64>(entry.value("size").toDouble());
+    const qint64 size = entry.value("size").toInteger();
     const QString tag = version.startsWith('v') ? version : "v" + version;
     const QString expectedPath = "/ffxgamer/EZ4Connect-pro/releases/download/" + tag
         + "/EZ4Connect-pro-" + tag + "-" + platform + ".dmg";
-    if (!url.isValid() || url.scheme() != "https" || url.host() != "github.com"
+    if (!url.isValid() || url.scheme() != "https" || url.authority() != "github.com"
         || url.path() != expectedPath || url.hasQuery() || url.hasFragment()
         || !QRegularExpression(QStringLiteral("^[0-9a-f]{64}$")).match(digest).hasMatch()
         || size <= 0 || size > 1024LL * 1024 * 1024)

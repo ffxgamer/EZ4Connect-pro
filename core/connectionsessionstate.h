@@ -37,6 +37,8 @@ public:
 
     bool requestStart(const ReconnectPolicy &policy);
     void connectionEstablished();
+    bool requestNetworkRestart();
+    void markStable() { attempts = 0; }
     void recordError(ZJU_ERROR error);
     bool requestStop();
     ProcessFinishAction processFinished();
@@ -49,6 +51,8 @@ private:
     ZJU_ERROR currentError = ZJU_ERROR::NONE;
     ReconnectPolicy reconnectPolicy;
     bool desiredConnected = false;
+    int attempts = 0;
+    bool previouslyConnected = false;
 };
 
 #endif // CONNECTIONSESSIONSTATE_H

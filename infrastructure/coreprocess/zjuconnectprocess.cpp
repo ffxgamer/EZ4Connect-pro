@@ -80,12 +80,19 @@ void ZjuConnectProcess::processOutputLines(const QList<QByteArray> &lines)
         quint64 sent = 0;
         if (CoreOutputParser::trafficTotals(line, received, sent))
         {
+            // A single read can contain both "VPN client started" and the first totals.
+            processMessages(outputLines);
+            outputLines.clear();
             emit trafficTotals(received, sent);
             continue;
         }
         outputLines.append(ConsoleOutputDecoder::decode(line));
     }
+    processMessages(outputLines);
+}
 
+void ZjuConnectProcess::processMessages(const QStringList &outputLines)
+{
     if (outputLines.isEmpty()) return;
 
     const QString output = outputLines.join('\n');
@@ -216,8 +223,7 @@ void ZjuConnectProcess::start(const ConnectionProfile &profile)
     // format according to the active protocol.
     if (tempDir == nullptr)
     {
-        tempDir = new QTemporaryDir;
-        tempDir->setAutoRemove(true);
+        tempDir = std::make_unique<QTemporaryDir>();
     }
     runtimePaths.graphCodeFile = tempDir->filePath("graph.jpg");
 

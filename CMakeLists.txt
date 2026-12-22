@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.12)
-project(EZ4Connect)
+project(EZ4Connect VERSION 1.3.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_AUTOMOC ON)
@@ -13,7 +13,7 @@ if(NIGHTLY_BUILD)
 elseif(DEFINED REL_VER)
     set(PROJ_VER "${REL_VER}")
 else()
-    set(PROJ_VER "dev")
+    set(PROJ_VER "${PROJECT_VERSION}-dev")
 endif()
 
 add_compile_definitions(PROJ_VER="${PROJ_VER}")
@@ -35,6 +35,11 @@ find_package(Qt6 6.5 COMPONENTS
 set(SOURCE_FILES
     main.cpp
     presentation/main/mainwindow.cpp
+    presentation/main/mainwindowprofiles.cpp
+    presentation/coordinators/traycontroller.cpp
+    presentation/coordinators/profilemenucontroller.cpp
+    presentation/coordinators/updatecoordinator.cpp
+    infrastructure/platform/networkmonitor.cpp
     presentation/main/mainwindowcoordinator.cpp
     presentation/coordinators/authdialogcoordinator.cpp
     presentation/coordinators/connectionuicontroller.cpp
@@ -57,6 +62,7 @@ set(SOURCE_FILES
     infrastructure/platform/autostart.cpp
     infrastructure/platform/privileges.cpp
     infrastructure/settings/settingsprofileloader.cpp
+    infrastructure/settings/profilesecrets.cpp
     infrastructure/storage/applicationpaths.cpp
     infrastructure/update/updatechecker.cpp
     infrastructure/update/updatemanifest.cpp
@@ -80,6 +86,7 @@ set(SOURCE_FILES
 )
 
 include_directories(${CMAKE_CURRENT_SOURCE_DIR})
+set(CMAKE_AUTOUIC_SEARCH_PATHS "${CMAKE_CURRENT_SOURCE_DIR}/presentation/main")
 
 if (WIN32)
     message("Building for Windows")
@@ -95,8 +102,8 @@ if (WIN32)
 elseif(APPLE)
     message("Building for MacOS")
     enable_language(OBJCXX)
-    list(APPEND SOURCE_FILES presentation/main/macosstatusitem.mm)
-    set(PLATFORM_LIBS "-framework AppKit")
+    list(APPEND SOURCE_FILES presentation/main/macosstatusitem.mm infrastructure/platform/macoskeychain.mm)
+    set(PLATFORM_LIBS "-framework AppKit" "-framework Security")
     
     set(MACOSX_BUNDLE_ICON_FILE icon.icns)
     
@@ -143,6 +150,13 @@ target_link_libraries(${PROJECT_NAME}
 include(CTest)
 
 if(BUILD_TESTING)
+    add_executable(profilesecrets_test
+        tests/profilesecrets_test.cpp
+        infrastructure/settings/profilesecrets.cpp
+    )
+    target_link_libraries(profilesecrets_test Qt::Core)
+    add_test(NAME profilesecrets_test COMMAND profilesecrets_test)
+
     add_executable(updaterestartstate_test tests/updaterestartstate_test.cpp)
     target_include_directories(updaterestartstate_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(updaterestartstate_test Qt::Core)
@@ -150,6 +164,7 @@ if(BUILD_TESTING)
 
     add_executable(connectionuicontroller_test
         tests/connectionuicontroller_test.cpp
+        infrastructure/settings/profilesecrets.cpp
         presentation/coordinators/connectionuicontroller.cpp
         presentation/coordinators/authdialogcoordinator.cpp
         presentation/dialogs/loginwindow/loginwindow.cpp
@@ -175,6 +190,8 @@ if(BUILD_TESTING)
     add_executable(applicationlogger_test
         tests/applicationlogger_test.cpp
         application/applicationlogger.cpp
+        infrastructure/coreprocess/corecommandbuilder.cpp
+        infrastructure/logging/applicationlogfile.cpp
     )
     target_include_directories(applicationlogger_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(applicationlogger_test Qt::Core)
@@ -246,6 +263,38 @@ if(BUILD_TESTING)
     target_link_libraries(systemproxysession_test Qt::Core Qt::Concurrent)
     add_test(NAME systemproxysession_test COMMAND systemproxysession_test)
 
+    if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_executable(platformsystemproxybackend_test
+            tests/platformsystemproxybackend_test.cpp
+            infrastructure/platform/platformsystemproxybackend.cpp
+            infrastructure/platform/systemproxyfunctions.cpp
+        )
+        target_link_libraries(platformsystemproxybackend_test Qt::Core)
+        add_test(NAME platformsystemproxybackend_test COMMAND platformsystemproxybackend_test)
+    endif()
+
+    add_executable(zjuconnectprocess_test
+        tests/zjuconnectprocess_test.cpp
+        application/coreprocess.h
+        infrastructure/coreprocess/zjuconnectprocess.cpp
+        infrastructure/coreprocess/consoleoutputdecoder.cpp
+        infrastructure/coreprocess/corecommandbuilder.cpp
+        infrastructure/coreprocess/coreoutputbuffer.cpp
+        infrastructure/coreprocess/coreoutputparser.cpp
+        infrastructure/platform/privileges.cpp
+        infrastructure/storage/applicationpaths.cpp
+    )
+    target_link_libraries(zjuconnectprocess_test Qt::Core Qt::Core5Compat ${PLATFORM_LIBS})
+    add_test(NAME zjuconnectprocess_test COMMAND zjuconnectprocess_test)
+
+    add_executable(coreexecutable_test
+        tests/coreexecutable_test.cpp
+        infrastructure/coreprocess/coreexecutable.cpp
+    )
+    target_include_directories(coreexecutable_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(coreexecutable_test Qt::Core)
+    add_test(NAME coreexecutable_test COMMAND coreexecutable_test)
+
     add_executable(updatechecker_test
         tests/updatechecker_test.cpp
         infrastructure/update/updatechecker.cpp
@@ -260,7 +309,7 @@ if(BUILD_TESTING)
         infrastructure/update/updatemanifest.cpp
     )
     target_include_directories(updatemanifest_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(updatemanifest_test Qt::Core)
+    target_link_libraries(updatemanifest_test Qt::Core Qt::Network)
     add_test(NAME updatemanifest_test COMMAND updatemanifest_test)
 
     add_executable(settingsmigrator_test
@@ -313,6 +362,7 @@ if(BUILD_TESTING)
 
     add_executable(configurationguidedialog_test
         tests/configurationguidedialog_test.cpp
+        infrastructure/settings/profilesecrets.cpp
         presentation/dialogs/configurationguidedialog/configurationguidedialog.cpp
         presentation/dialogs/authinfowindow/authinfowindow.cpp
         infrastructure/coreprocess/consoleoutputdecoder.cpp

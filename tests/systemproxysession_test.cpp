@@ -18,32 +18,32 @@ public:
     int conflictChecks = 0;
     int applyCalls = 0;
     int clearCalls = 0;
-    bool applySucceeds = true;
-    bool clearSucceeds = true;
+    ProxyChangeResult applyResult = ProxyChangeResult::Success;
+    ProxyChangeResult clearResult = ProxyChangeResult::Success;
     SystemProxyConfig lastConfig;
     QSemaphore operationStarted;
     QSemaphore allowOperationToFinish;
 
-    bool hasConflict(const SystemProxyConfig &config) override
+    std::optional<bool> hasConflict(const SystemProxyConfig &config) override
     {
         ++conflictChecks;
         lastConfig = config;
         return conflict;
     }
 
-    bool apply(const SystemProxyConfig &config) override
+    ProxyChangeResult apply(const SystemProxyConfig &config) override
     {
         ++applyCalls;
         lastConfig = config;
         operationStarted.release();
         allowOperationToFinish.acquire();
-        return applySucceeds;
+        return applyResult;
     }
 
-    bool clear() override
+    ProxyChangeResult clear() override
     {
         ++clearCalls;
-        return clearSucceeds;
+        return clearResult;
     }
 };
 
@@ -59,6 +59,41 @@ bool waitUntil(const std::function<bool()> &condition)
     return condition();
 }
 
+bool cleansUpLateAndPartialWritesWithoutRetryLoops()
+{
+    auto backend = std::make_unique<FakeSystemProxyBackend>();
+    auto *fake = backend.get();
+    SystemProxySession session(std::move(backend));
+    fake->applyResult = ProxyChangeResult::Partial;
+    fake->clearResult = ProxyChangeResult::Failed;
+    QList<bool> busyChanges;
+    QObject::connect(&session, &SystemProxySession::busyChanged, [&](bool busy) { busyChanges << busy; });
+    int failedClears = 0;
+    QObject::connect(&session, &SystemProxySession::operationFinished,
+                     [&](SystemProxySession::Operation operation, ProxyChangeResult result)
+    {
+        if (operation == SystemProxySession::Operation::Disable && result == ProxyChangeResult::Failed)
+            ++failedClears;
+    });
+    if (!session.enable({})) return false;
+    session.clearAfterDisconnect();
+    fake->allowOperationToFinish.release();
+    if (!waitUntil([&]() { return !session.isBusy(); }) || session.isEnabled()
+        || !session.requiresCleanup() || fake->clearCalls != 1 || failedClears != 1
+        || busyChanges != QList<bool>{true, false}) return false;
+
+    fake->clearResult = ProxyChangeResult::Success;
+    if (!session.disable() || !waitUntil([&]() { return !session.isBusy(); })
+        || session.requiresCleanup() || fake->clearCalls != 2) return false;
+
+    // A failed apply made no changes. Never clear someone else's proxy on exit.
+    fake->applyResult = ProxyChangeResult::Failed;
+    if (!session.enable({})) return false;
+    fake->allowOperationToFinish.release();
+    session.clearBeforeShutdown();
+    return fake->clearCalls == 2;
+}
+
 bool delegatesPlatformOperationsAsynchronouslyAndTracksOwnedState()
 {
     auto backend = std::make_unique<FakeSystemProxyBackend>();
@@ -69,7 +104,7 @@ bool delegatesPlatformOperationsAsynchronouslyAndTracksOwnedState()
 
     bool conflictResult = false;
     QObject::connect(&session, &SystemProxySession::conflictCheckFinished,
-                     [&](bool conflict) { conflictResult = conflict; });
+                     [&](std::optional<bool> conflict) { conflictResult = conflict.value_or(false); });
     if (!session.checkConflict(config)
         || !waitUntil([&]() { return !session.isBusy(); })
         || !conflictResult
@@ -119,7 +154,7 @@ bool delegatesPlatformOperationsAsynchronouslyAndTracksOwnedState()
         return false;
     }
 
-    fake->applySucceeds = false;
+    fake->applyResult = ProxyChangeResult::Failed;
     if (!session.enable(config)
         || !fake->operationStarted.tryAcquire(1, 1000))
     {
@@ -132,7 +167,7 @@ bool delegatesPlatformOperationsAsynchronouslyAndTracksOwnedState()
         qCritical() << "failed enable must not change owned state";
         return false;
     }
-    fake->applySucceeds = true;
+    fake->applyResult = ProxyChangeResult::Success;
 
     if (!session.enable(config)
         || !fake->operationStarted.tryAcquire(1, 1000))
@@ -157,5 +192,6 @@ bool delegatesPlatformOperationsAsynchronouslyAndTracksOwnedState()
 int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
-    return delegatesPlatformOperationsAsynchronouslyAndTracksOwnedState() ? 0 : 1;
+    return delegatesPlatformOperationsAsynchronouslyAndTracksOwnedState()
+        && cleansUpLateAndPartialWritesWithoutRetryLoops() ? 0 : 1;
 }

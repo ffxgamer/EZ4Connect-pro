@@ -24,8 +24,6 @@
 
 namespace
 {
-const QString manifestUrl = QStringLiteral("https://raw.githubusercontent.com/ffxgamer/EZ4Connect-pro/master/updates/latest.json");
-
 QString settingsPath()
 {
     const QString root = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
@@ -43,16 +41,16 @@ struct FetchResult
     QString error;
 };
 
-FetchResult fetch(QNetworkAccessManager &network, const QUrl &url, QFile *file, qint64 limit, QWidget *parent)
+FetchResult fetch(QNetworkAccessManager &network, QNetworkRequest request, QFile *file, qint64 limit, QWidget *parent)
 {
     FetchResult result;
     QProgressDialog progress(file ? QStringLiteral("正在下载更新…") : QStringLiteral("正在检查更新…"),
                              QStringLiteral("取消"), 0, 0, parent);
     progress.setWindowModality(Qt::WindowModal);
     progress.setMinimumDuration(300);
-    QNetworkRequest request(url);
     request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("EZ4Connect-Pro-Updater"));
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    if (file)
+        request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     request.setTransferTimeout(45000);
     QNetworkReply *reply = network.get(request);
     QCryptographicHash hash(QCryptographicHash::Sha256);
@@ -104,13 +102,13 @@ UpdateDialog::UpdateDialog(std::function<std::optional<QString>()> prepareRestar
     setWindowTitle(QStringLiteral("应用更新"));
     resize(520, 220);
     auto *layout = new QVBoxLayout(this);
-    auto *description = new QLabel(QStringLiteral("GitHub 下载代理（留空为直连）："), this);
+    auto *description = new QLabel(QStringLiteral("安装包下载代理（留空为直连）："), this);
     layout->addWidget(description);
     QSettings settings(settingsPath(), QSettings::IniFormat);
     proxyInput = new QLineEdit(settings.value("Update/Proxy", "https://ghfast.top").toString(), this);
     proxyInput->setPlaceholderText(QStringLiteral("https://ghfast.top"));
     layout->addWidget(proxyInput);
-    auto *hint = new QLabel(QStringLiteral("仅使用可信代理。代理需支持拼接完整 GitHub 链接；代理失败时会自动尝试直连。"), this);
+    auto *hint = new QLabel(QStringLiteral("更新清单始终从 GitHub 官方仓库获取。仅安装包使用下载代理，代理失败时会自动尝试直连。"), this);
     hint->setWordWrap(true);
     layout->addWidget(hint);
     statusLabel = new QLabel(QStringLiteral("正在准备检查更新。"), this);
@@ -129,7 +127,8 @@ UpdateDialog::UpdateDialog(std::function<std::optional<QString>()> prepareRestar
 void UpdateDialog::checkForUpdates()
 {
     const QString proxy = proxyInput->text().trimmed();
-    if (!UpdateManifest::proxyUrl(proxy, QUrl(manifestUrl)))
+    const QNetworkRequest request = UpdateManifest::manifestRequest();
+    if (!UpdateManifest::proxyUrl(proxy, request.url()))
     {
         QMessageBox::warning(this, QStringLiteral("代理地址无效"), QStringLiteral("请输入以 https:// 开头的代理地址，或留空直连。"));
         return;
@@ -142,16 +141,14 @@ void UpdateDialog::checkForUpdates()
     installButton->setEnabled(false);
     asset.reset();
     statusLabel->setText(QStringLiteral("正在检查更新…"));
-    QString lastError;
-    for (const QUrl &url : routes(proxy, QUrl(manifestUrl)))
-    {
-        const FetchResult response = fetch(network, url, nullptr, 1024 * 1024, this);
-        if (response.cancelled) { lastError = QStringLiteral("已取消检查。"); break; }
-        if (response.ok) asset = UpdateManifest::parse(response.data, QStringLiteral("macos-arm64"));
-        if (asset) break;
-        lastError = response.ok ? QStringLiteral("更新信息无效或没有适用于本机的安装包。") : response.error;
-    }
-    if (!asset) statusLabel->setText(QStringLiteral("检查更新失败：") + lastError);
+    const FetchResult response = fetch(network, request, nullptr, 1024 * 1024, this);
+    if (response.ok) asset = UpdateManifest::parse(response.data, QStringLiteral("macos-arm64"));
+    if (response.cancelled)
+        statusLabel->setText(QStringLiteral("已取消检查。"));
+    else if (!response.ok)
+        statusLabel->setText(QStringLiteral("无法从 GitHub 获取更新清单，请检查网络后重试。"));
+    else if (!asset)
+        statusLabel->setText(QStringLiteral("更新信息无效或没有适用于本机的安装包。"));
     else if (!UpdateChecker::isNewerVersion(QApplication::applicationVersion(), asset->version))
     {
         statusLabel->setText(QStringLiteral("当前已是最新版本（%1）。").arg(QApplication::applicationVersion()));
@@ -190,7 +187,7 @@ void UpdateDialog::installUpdate()
     {
         QFile file(work.filePath("update.dmg"));
         if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) { lastError = file.errorString(); break; }
-        const FetchResult response = fetch(network, url, &file, asset->size, this);
+        const FetchResult response = fetch(network, QNetworkRequest(url), &file, asset->size, this);
         const bool flushed = file.flush();
         file.close();
         if (response.cancelled) { lastError = QStringLiteral("已取消下载。"); break; }

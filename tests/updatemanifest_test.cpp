@@ -7,6 +7,10 @@
 int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
+    const QNetworkRequest request = UpdateManifest::manifestRequest();
+    if (request.url() != QUrl("https://raw.githubusercontent.com/ffxgamer/EZ4Connect-pro/master/updates/latest.json")
+        || request.attribute(QNetworkRequest::RedirectPolicyAttribute).toInt() != QNetworkRequest::ManualRedirectPolicy)
+        return 1;
     const QString url = QStringLiteral("https://github.com/ffxgamer/EZ4Connect-pro/releases/download/v0.0.9/EZ4Connect-pro-v0.0.9-macos-arm64.dmg");
     QJsonObject entry{{"url", url}, {"sha256", QString(64, 'a')}, {"size", 123}};
     auto manifest = [&entry]() {
@@ -21,6 +25,13 @@ int main(int argc, char *argv[])
     entry["url"] = "https://evil.example/update.dmg";
     if (UpdateManifest::parse(manifest(), "macos-arm64")) return 1;
     entry["url"] = url;
+    entry["url"] = QString(url).replace("github.com", "github.com:8443");
+    if (UpdateManifest::parse(manifest(), "macos-arm64")) return 1;
+    entry["url"] = QString(url).replace("github.com", "user@github.com");
+    if (UpdateManifest::parse(manifest(), "macos-arm64")) return 1;
+    entry["url"] = url;
+    entry["size"] = 12.5;
+    if (UpdateManifest::parse(manifest(), "macos-arm64")) return 1;
     entry["size"] = 0;
     if (UpdateManifest::parse(manifest(), "macos-arm64")) return 1;
     const QUrl source(url);

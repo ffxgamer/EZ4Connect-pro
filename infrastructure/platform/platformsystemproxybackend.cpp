@@ -1,20 +1,23 @@
 #include "platformsystemproxybackend.h"
 
-#include "infrastructure/platform/systemproxyfunctions.h"
+#include <utility>
 
-bool PlatformSystemProxyBackend::hasConflict(const SystemProxyConfig &config)
+PlatformSystemProxyBackend::PlatformSystemProxyBackend(PlatformSystemProxy::RunCommand command)
+    : command(std::move(command))
 {
-    return PlatformSystemProxy::isSet(config.httpPort, config.socksPort);
 }
 
-bool PlatformSystemProxyBackend::apply(const SystemProxyConfig &config)
+std::optional<bool> PlatformSystemProxyBackend::hasConflict(const SystemProxyConfig &config)
 {
-    PlatformSystemProxy::set(config.httpPort, config.socksPort, config.bypass);
-    return true;
+    return PlatformSystemProxy::isSet(config, command);
 }
 
-bool PlatformSystemProxyBackend::clear()
+ProxyChangeResult PlatformSystemProxyBackend::apply(const SystemProxyConfig &config)
 {
-    PlatformSystemProxy::clear();
-    return true;
+    return PlatformSystemProxy::set(config, changed, command);
+}
+
+ProxyChangeResult PlatformSystemProxyBackend::clear()
+{
+    return PlatformSystemProxy::clear(changed, command);
 }

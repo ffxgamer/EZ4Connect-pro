@@ -22,6 +22,8 @@ int main(int argc, char *argv[])
     const int originalButtonY = ui.pushButton1->y();
     const int originalListY = ui.profileList->y();
     ui.pushButton2->show();
+    ui.connectionStats->setText(QStringLiteral("102:33:44   ↓ 999.99 GiB   ↑ 999.99 GiB   TCP 4999 ms"));
+    ui.connectionStats->show();
     ui.statusDetailLabel->setText(
         QStringLiteral("当前连接：常山；已选择：默认。点击连接服务器后切换。"));
     ui.profileNameLabel->setText(QStringLiteral("常山"));
@@ -29,7 +31,8 @@ int main(int argc, char *argv[])
     window.layout()->activate();
     app.processEvents();
 
-    if (ui.controlPanel->width() != originalWidth
+    if (window.width() > 840 || !ui.connectionStats->isVisible()
+        || ui.controlPanel->width() != originalWidth
         || ui.statusDetailLabel->height() < ui.statusDetailLabel->heightForWidth(ui.statusDetailLabel->width())
         || ui.pushButton1->y() != originalButtonY || ui.profileList->y() != originalListY
         || !ui.deleteProfileButton->isVisible())

@@ -1,5 +1,6 @@
 #include "profileservice.h"
 
+#include <QCryptographicHash>
 #include <QFile>
 #include <QFileInfo>
 #include <QSettings>
@@ -28,7 +29,10 @@ ProfileService::ProfileService(
     }
     else
     {
-        currentId = "custom";
+        // Managed names cannot contain a dot. Each external file gets a distinct login cache.
+        const auto path = QFileInfo(overrideConfigPath).absoluteFilePath().toUtf8();
+        currentId = ".external-" + QString::fromLatin1(
+            QCryptographicHash::hash(path, QCryptographicHash::Sha256).toHex());
         currentSettings = new QSettings(overrideConfigPath, QSettings::IniFormat);
     }
 }

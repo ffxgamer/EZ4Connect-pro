@@ -27,13 +27,14 @@ public:
     int startCalls = 0;
     int stopCalls = 0;
     ConnectionProfile lastProfile;
+    bool establishImmediately = true;
 
     void start(const ConnectionProfile &profile) override
     {
         ++startCalls;
         lastProfile = profile;
         emit started();
-        emit connectionEstablished();
+        if (establishImmediately) emit connectionEstablished();
     }
     void stop() override { ++stopCalls; }
     void writeInput(const QByteArray &) override {}
@@ -43,19 +44,23 @@ public:
 class FakeProxyBackend : public SystemProxyBackend
 {
 public:
+    std::atomic<int> applyCalls{0};
     std::atomic<int> appliedHttpPort{0};
     std::atomic<int> clearCalls{0};
 
-    bool hasConflict(const SystemProxyConfig &) override { return false; }
-    bool apply(const SystemProxyConfig &config) override
+    std::optional<bool> conflict = false;
+    ProxyChangeResult clearResult = ProxyChangeResult::Success;
+    std::optional<bool> hasConflict(const SystemProxyConfig &) override { return conflict; }
+    ProxyChangeResult apply(const SystemProxyConfig &config) override
     {
+        ++applyCalls;
         appliedHttpPort = config.httpPort;
-        return true;
+        return ProxyChangeResult::Success;
     }
-    bool clear() override
+    ProxyChangeResult clear() override
     {
         ++clearCalls;
-        return true;
+        return clearResult;
     }
 };
 
@@ -83,7 +88,7 @@ void configure(QSettings &settings, const QString &server, int httpPort)
     settings.sync();
 }
 
-bool selectionKeepsConnectionUntilConnect()
+bool selectionKeepsConnectionUntilConnect(bool failCleanup)
 {
     QTemporaryDir directory;
     if (!directory.isValid()) return false;
@@ -113,10 +118,7 @@ bool selectionKeepsConnectionUntilConnect()
         &auth, &logger, [&]() { return selected; }, [&]() { return selectedId; },
         [](const QString &, const QString &, QSystemTrayIcon::MessageIcon) {}
     );
-    QObject::connect(&session, &ConnectionSession::finished, &proxy, [&]()
-    {
-        if (proxy.isEnabled()) proxy.disable();
-    });
+    QObject::connect(&session, &ConnectionSession::finished, &proxy, &SystemProxySession::clearAfterDisconnect);
 
     connectButton.click();
     if (core->startCalls != 1 || core->lastProfile.endpoint.server != "first.example"
@@ -145,16 +147,32 @@ bool selectionKeepsConnectionUntilConnect()
     selectedId = "second";
     controller.profileSelectionChanged();
 
+    proxyBackend->conflict = std::nullopt;
+    proxyButton.click();
+    if (!waitFor([&]() { return !proxy.isBusy(); }) || proxyBackend->applyCalls != 0) return false;
+    proxyBackend->conflict = false;
     proxyButton.click();
     if (!waitFor([&]() { return proxy.isEnabled(); })
         || proxyBackend->appliedHttpPort != 11081) return false;
 
+    if (failCleanup) proxyBackend->clearResult = ProxyChangeResult::Failed;
     connectButton.click();
     if (core->stopCalls != 1 || core->startCalls != 1) return false;
     core->finish();
+    if (failCleanup)
+    {
+        if (!waitFor([&]() { return !proxy.isBusy() && connectButton.isEnabled(); })
+            || proxyBackend->clearCalls != 1 || !proxy.requiresCleanup() || proxy.isEnabled()
+            || proxyButton.isHidden() || core->startCalls != 1) return false;
+
+        proxyBackend->clearResult = ProxyChangeResult::Success;
+        proxyButton.click();
+        if (!waitFor([&]() { return !proxy.isBusy(); }) || proxy.requiresCleanup()) return false;
+        connectButton.click();
+    }
     if (!waitFor([&]() { return core->startCalls == 2; })
         || core->lastProfile.endpoint.server != "second.example"
-        || proxyBackend->clearCalls != 1 || proxy.isEnabled()
+        || proxyBackend->clearCalls != (failCleanup ? 2 : 1) || proxy.isEnabled()
         || connectButton.text() != "断开服务器") return false;
 
     connectButton.click();
@@ -187,9 +205,22 @@ bool restoresProxyStateAfterUpdate()
         [](const QString &, const QString &, QSystemTrayIcon::MessageIcon) {}
     );
 
+    core->establishImmediately = false;
+    connectButton.click();
+    proxyButton.click();
+    if (session.state() != ConnectionState::Starting || proxy.isBusy() || proxy.isEnabled())
+    {
+        qCritical() << "proxy must not start before authentication";
+        return false;
+    }
+    connectButton.click();
+    core->finish();
+    if (proxy.isBusy() || proxyBackend->applyCalls != 0) return false;
+
     controller.restoreProxyOnNextConnection(false);
     connectButton.click();
-    if (core->startCalls != 1 || proxy.isEnabled() || proxyBackend->appliedHttpPort != 0)
+    emit core->connectionEstablished();
+    if (core->startCalls != 2 || proxy.isBusy() || proxy.isEnabled() || proxyBackend->appliedHttpPort != 0)
         return false;
     connectButton.click();
     core->finish();
@@ -197,8 +228,21 @@ bool restoresProxyStateAfterUpdate()
     settings.setValue("Common/AutoSetProxy", false);
     controller.restoreProxyOnNextConnection(true);
     connectButton.click();
+    if (proxy.isBusy() || proxyBackend->applyCalls != 0) return false;
+    emit core->connectionEstablished();
     if (!waitFor([&]() { return proxy.isEnabled(); })
-        || core->startCalls != 2 || proxyBackend->appliedHttpPort != 11081)
+        || core->startCalls != 3 || proxyBackend->appliedHttpPort != 11081)
+        return false;
+    emit core->connectionEstablished();
+    if (proxy.isBusy() || proxyBackend->applyCalls != 1) return false;
+    proxy.disable();
+    if (!waitFor([&]() { return !proxy.isBusy(); })) return false;
+    connectButton.click();
+    core->finish();
+    settings.setValue("Common/AutoSetProxy", true);
+    core->establishImmediately = true;
+    connectButton.click();
+    if (!waitFor([&]() { return proxy.isEnabled(); }) || proxyBackend->applyCalls != 2)
         return false;
     proxy.disable();
     if (!waitFor([&]() { return !proxy.isBusy(); })) return false;
@@ -245,6 +289,7 @@ bool notifiesUnexpectedDisconnectButNotManualStop()
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
-    return selectionKeepsConnectionUntilConnect() && restoresProxyStateAfterUpdate()
+    return selectionKeepsConnectionUntilConnect(false) && selectionKeepsConnectionUntilConnect(true)
+        && restoresProxyStateAfterUpdate()
         && notifiesUnexpectedDisconnectButNotManualStop() ? 0 : 1;
 }

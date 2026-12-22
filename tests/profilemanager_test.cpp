@@ -33,6 +33,11 @@ bool createsPhysicalFilesForEmptyProfiles()
         qCritical() << "empty named profile file was not created";
         return false;
     }
+    QSettings source(manager.profilePath(profileId), QSettings::IniFormat);
+    source.setValue("Credential/KeychainId", "private-item");
+    source.sync();
+    if (!manager.createProfile("copy", source.fileName()).isEmpty()
+        || QFileInfo::exists(manager.profilePath("copy"))) return false;
     const QString chineseId = manager.createProfile(QStringLiteral("公司 VPN"));
     if (chineseId != QStringLiteral("公司 VPN") ||
         !manager.listProfiles().contains(chineseId) || !manager.setActiveProfile(chineseId) ||

@@ -282,7 +282,12 @@ bool switchesAwayFromAnOverrideNamedCustom()
     FakeProfileBackend *fake = backend.get();
     ProfileService service(std::move(backend), overridePath);
 
+    ProfileService other(std::make_unique<FakeProfileBackend>(profilesPath), directory.filePath("other.ini"));
+    ProfileService same(std::make_unique<FakeProfileBackend>(profilesPath), overridePath);
     if (!service.usesOverrideConfiguration()
+        || service.currentProfileId() == "custom"
+        || other.currentProfileId() == service.currentProfileId()
+        || same.currentProfileId() != service.currentProfileId()
         || service.createAndSwitch("custom") != "custom"
         || service.usesOverrideConfiguration()
         || service.currentProfileId() != "custom"

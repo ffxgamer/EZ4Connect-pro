@@ -24,7 +24,8 @@ class ApplicationLogger;
 class ApplicationLogFile;
 class ConnectionUiController;
 class UpdateChecker;
-class MacOSStatusItem;
+class TrayController;
+class ProfileMenuController;
 
 class MainWindow : public QMainWindow
 {
@@ -69,22 +70,11 @@ private:
 
     void updateVersionInfo();
 
-    void openUpdateDialog();
-
-    void setupTrayIcon();
-
     void showMainWindow();
-
-#ifdef Q_OS_MACOS
-    void updateTrafficTotals(quint64 received, quint64 sent);
-    void resetTrafficStatus(bool connected);
-#endif
 
     void setupProfileMenu();
 
     void refreshProfileMenu();
-
-    void refreshProfileList();
 
     void requestProfileSelection(
         const QString &profileId, bool edit = false, bool overrideTarget = false
@@ -110,23 +100,8 @@ private:
     void gracefullyQuit();
 
     Ui::MainWindow *ui;
-    QSystemTrayIcon *trayIcon;
-#ifdef Q_OS_MACOS
-    MacOSStatusItem *macStatusItem = nullptr;
-    bool trafficConnected = false;
-    quint64 lastReceived = 0;
-    quint64 lastSent = 0;
-    QElapsedTimer trafficSampleTimer;
-    QElapsedTimer trafficLastSeen;
-#endif
-    QMenu *trayMenu;
-    QMenu *trayProfileMenu;
-    QAction *trayConnectAction;
-    QAction *trayShowAction;
-    QAction *trayCloseAction;
-    QAction *newProfileAction;
-    QAction *renameProfileAction;
-    QAction *deleteProfileAction;
+    TrayController *tray;
+    ProfileMenuController *profileMenuController;
     ConnectionSession *connectionSession = nullptr;
     SystemProxySession *systemProxySession = nullptr;
     AuthDialogCoordinator *authenticationDialogs = nullptr;

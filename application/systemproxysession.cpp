@@ -35,7 +35,12 @@ bool SystemProxySession::disable()
 
 bool SystemProxySession::isEnabled() const
 {
-    return enabled;
+    return state == State::On;
+}
+
+bool SystemProxySession::requiresCleanup() const
+{
+    return state != State::Off;
 }
 
 bool SystemProxySession::isBusy() const
@@ -43,20 +48,33 @@ bool SystemProxySession::isBusy() const
     return currentOperation != Operation::None;
 }
 
+void SystemProxySession::clearAfterDisconnect()
+{
+    if (isBusy())
+    {
+        // A late enable may still write settings. Never reschedule a failed clear.
+        clearPending = currentOperation != Operation::Disable;
+        return;
+    }
+    if (requiresCleanup()) disable();
+}
+
 void SystemProxySession::clearBeforeShutdown()
 {
-    const Operation operation = currentOperation;
     disconnect(&operationWatcher, nullptr, this, nullptr);
-    operationWatcher.waitForFinished();
-
-    if (operation != Operation::Disable
-        && (enabled || operation == Operation::Enable))
+    if (isBusy())
     {
-        backend->clear();
+        operationWatcher.waitForFinished();
+        recordChange(operationWatcher.result());
+        currentOperation = Operation::None;
     }
-
-    currentOperation = Operation::None;
-    enabled = false;
+    if (requiresCleanup())
+    {
+        if (backend->clear() == ProxyChangeResult::Success)
+            state = State::Off;
+        else
+            qWarning() << "退出时未能完全清除系统代理，请检查系统网络设置。";
+    }
 }
 
 bool SystemProxySession::startOperation(Operation operation, const SystemProxyConfig &config)
@@ -66,9 +84,14 @@ bool SystemProxySession::startOperation(Operation operation, const SystemProxyCo
         return false;
     }
 
-    currentOperation = operation;
+    launchOperation(operation, config);
     emit busyChanged(true);
+    return true;
+}
 
+void SystemProxySession::launchOperation(Operation operation, const SystemProxyConfig &config)
+{
+    currentOperation = operation;
     SystemProxyBackend *proxyBackend = backend.get();
     operationWatcher.setFuture(QtConcurrent::run(
         [proxyBackend, operation, config]()
@@ -80,10 +103,10 @@ bool SystemProxySession::startOperation(Operation operation, const SystemProxyCo
                 result.conflict = proxyBackend->hasConflict(config);
                 break;
             case Operation::Enable:
-                result.succeeded = proxyBackend->apply(config);
+                result.change = proxyBackend->apply(config);
                 break;
             case Operation::Disable:
-                result.succeeded = proxyBackend->clear();
+                result.change = proxyBackend->clear();
                 break;
             case Operation::None:
                 break;
@@ -91,39 +114,33 @@ bool SystemProxySession::startOperation(Operation operation, const SystemProxyCo
             return result;
         }
     ));
-    return true;
+}
+
+void SystemProxySession::recordChange(const OperationResult &result)
+{
+    if (result.operation == Operation::CheckConflict) return;
+    if (result.change == ProxyChangeResult::Success)
+        state = result.operation == Operation::Enable ? State::On : State::Off;
+    else if (result.change == ProxyChangeResult::Partial || requiresCleanup())
+        state = State::Incomplete;
 }
 
 void SystemProxySession::handleOperationFinished()
 {
     const OperationResult result = operationWatcher.result();
     currentOperation = Operation::None;
+    recordChange(result);
+    const bool shouldClear = clearPending && requiresCleanup();
+    clearPending = false;
 
-    bool stateChanged = false;
-    if (result.succeeded && result.operation == Operation::Enable && !enabled)
-    {
-        enabled = true;
-        stateChanged = true;
-    }
-    else if (result.succeeded && result.operation == Operation::Disable && enabled)
-    {
-        enabled = false;
-        stateChanged = true;
-    }
-
-    emit busyChanged(false);
-
-    if (stateChanged)
-    {
-        emit enabledChanged(enabled);
-    }
+    // Keep one continuous busy interval while chaining the deferred cleanup.
+    if (shouldClear)
+        launchOperation(Operation::Disable, {});
+    else
+        emit busyChanged(false);
 
     if (result.operation == Operation::CheckConflict)
-    {
         emit conflictCheckFinished(result.conflict);
-    }
     else
-    {
-        emit operationFinished(enabled);
-    }
+        emit operationFinished(result.operation, result.change);
 }

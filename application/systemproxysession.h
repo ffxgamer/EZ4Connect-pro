@@ -10,9 +10,11 @@
 
 class SystemProxySession : public QObject
 {
-Q_OBJECT
+    Q_OBJECT
 
 public:
+    enum class Operation { None, CheckConflict, Enable, Disable };
+
     explicit SystemProxySession(std::unique_ptr<SystemProxyBackend> backend, QObject *parent = nullptr);
     ~SystemProxySession() override;
 
@@ -20,38 +22,36 @@ public:
     bool enable(const SystemProxyConfig &config);
     bool disable();
     bool isEnabled() const;
+    bool requiresCleanup() const;
     bool isBusy() const;
+    void clearAfterDisconnect();
     void clearBeforeShutdown();
 
 signals:
-    void enabledChanged(bool enabled);
     void busyChanged(bool busy);
-    void conflictCheckFinished(bool conflict);
-    void operationFinished(bool enabled);
+    void conflictCheckFinished(std::optional<bool> conflict);
+    void operationFinished(Operation operation, ProxyChangeResult result);
 
 private:
-    enum class Operation
-    {
-        None,
-        CheckConflict,
-        Enable,
-        Disable
-    };
+    enum class State { Off, On, Incomplete };
 
     struct OperationResult
     {
         Operation operation;
-        bool conflict = false;
-        bool succeeded = true;
+        std::optional<bool> conflict;
+        ProxyChangeResult change = ProxyChangeResult::Failed;
     };
 
     bool startOperation(Operation operation, const SystemProxyConfig &config = {});
+    void launchOperation(Operation operation, const SystemProxyConfig &config);
+    void recordChange(const OperationResult &result);
     void handleOperationFinished();
 
     std::unique_ptr<SystemProxyBackend> backend;
     QFutureWatcher<OperationResult> operationWatcher;
     Operation currentOperation = Operation::None;
-    bool enabled = false;
+    State state = State::Off;
+    bool clearPending = false;
 };
 
 #endif // SYSTEMPROXYSESSION_H

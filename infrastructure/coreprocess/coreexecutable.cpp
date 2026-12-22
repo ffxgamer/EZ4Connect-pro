@@ -5,7 +5,8 @@
 #include <QProcess>
 #include <QSysInfo>
 
-#include <stdexcept>
+#include <QTimer>
+#include <utility>
 
 QString CoreExecutable::path()
 {
@@ -15,30 +16,28 @@ QString CoreExecutable::path()
     return QFileInfo::exists(bundledPath) ? bundledPath : fileName;
 }
 
-QString CoreExecutable::version(QObject *parent)
+void CoreExecutable::run(QObject *owner, const QString &program, const QStringList &arguments,
+                         int timeoutMs, Completion complete)
 {
-    QProcess process(parent);
-    process.start(path(), {"-version"});
-    if (!process.waitForStarted())
-    {
-        throw std::runtime_error("核心无法启动");
-    }
-    if (!process.waitForFinished())
-    {
-        throw std::runtime_error("核心运行超时");
-    }
+    auto *process = new QProcess(owner);
+    auto *timer = new QTimer(process);
+    timer->setSingleShot(true);
+    QObject::connect(timer, &QTimer::timeout, process, &QProcess::kill);
 
-    const QByteArray errorOutput = process.readAllStandardError();
-    if (!errorOutput.isEmpty())
-    {
-        throw std::runtime_error(errorOutput);
-    }
-
-    const QString output = process.readAllStandardOutput();
-    const QString prefix("ZJU Connect v");
-    if (!output.startsWith(prefix))
-    {
-        throw std::runtime_error("无法解析核心版本号");
-    }
-    return output.mid(prefix.size()).trimmed();
+    // A failed start has no finished signal. All other exits use finished, including kill().
+    const auto finish = [process, timer, complete = std::move(complete)](const QString &error) {
+        timer->stop();
+        process->deleteLater();
+        complete({process->readAllStandardOutput(), process->readAllStandardError(), error});
+    };
+    QObject::connect(process, &QProcess::errorOccurred, owner, [finish](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) finish(QStringLiteral("核心无法启动"));
+    });
+    QObject::connect(process, &QProcess::finished, owner, [timer, finish](int code, QProcess::ExitStatus status) {
+        if (!timer->isActive()) finish(QStringLiteral("核心运行超时"));
+        else if (status != QProcess::NormalExit || code != 0) finish(QStringLiteral("核心异常退出"));
+        else finish({});
+    });
+    timer->start(timeoutMs);
+    process->start(program, arguments);
 }

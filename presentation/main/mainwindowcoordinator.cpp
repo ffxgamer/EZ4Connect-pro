@@ -1,6 +1,7 @@
 #include "mainwindowcoordinator.h"
 
 #include <memory>
+#include "infrastructure/platform/networkmonitor.h"
 
 #include "application/connectionsession.h"
 #include "application/profileservice.h"
@@ -34,6 +35,7 @@ MainWindowCoordinator::MainWindowCoordinator(
           this
       ))
 {
+    new NetworkMonitor(connectionSession);
     connect(
         connectionSession,
         &ConnectionSession::askSudoPass,
@@ -95,30 +97,8 @@ MainWindowCoordinator::MainWindowCoordinator(
         &ConnectionSession::cancelInteractiveInput
     );
 
-    connect(
-        systemProxySession,
-        &SystemProxySession::operationFinished,
-        this,
-        [this](bool enabled)
-        {
-            if (enabled && !connectionSession->isActive())
-            {
-                systemProxySession->disable();
-            }
-        }
-    );
-    connect(
-        connectionSession,
-        &ConnectionSession::finished,
-        this,
-        [this](ZJU_ERROR)
-        {
-            if (systemProxySession->isEnabled())
-            {
-                systemProxySession->disable();
-            }
-        }
-    );
+    connect(connectionSession, &ConnectionSession::finished,
+            systemProxySession, &SystemProxySession::clearAfterDisconnect);
 }
 
 ProfileService *MainWindowCoordinator::profiles() const

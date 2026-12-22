@@ -242,7 +242,17 @@ CoreCommand CoreCommandBuilder::build(const ConnectionProfile &profile, const Co
         arguments.append(profile.extraArguments.split(" "));
     }
 
-    command.loggableArguments = arguments;
+    // Never derive the log from arbitrary command tokens. Even URLs and extra
+    // arguments can contain credentials, and new options should be private by default.
+    if (profile.endpoint.protocol == "easyconnect" || profile.endpoint.protocol == "atrust")
+        command.loggableArguments << "-protocol" << profile.endpoint.protocol;
+    if (profile.tunnel.tunMode) command.loggableArguments << "-tun-mode";
+    if (profile.tunnel.tcpTunnelMode) command.loggableArguments << "-tcp-tunnel-mode";
+    if (profile.proxy.proxyAll) command.loggableArguments << "-proxy-all";
+    if (!profile.proxy.shadowsocksUrl.isEmpty()) command.loggableArguments << "-shadowsocks-url" << "[已隐藏]";
+    if (!profile.proxy.dialDirectProxy.isEmpty()) command.loggableArguments << "-dial-direct-proxy" << "[已隐藏]";
+    if (!profile.extraArguments.isEmpty()) command.loggableArguments << "[已隐藏额外参数]";
+
     command.arguments = credentialArguments + arguments;
     return command;
 }

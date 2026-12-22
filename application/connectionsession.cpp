@@ -6,6 +6,12 @@ ConnectionSession::ConnectionSession(CoreProcess *coreProcess, QObject *parent)
 {
     coreProcess->setParent(this);
     reconnectTimer.setSingleShot(true);
+    stableTimer.setSingleShot(true);
+    restartDeadline.setSingleShot(true);
+    connect(&stableTimer, &QTimer::timeout, this, [this]() { sessionState.markStable(); });
+    connect(&restartDeadline, &QTimer::timeout, this, [this]() {
+        if (state() == ConnectionState::Stopping) this->coreProcess->stop();
+    });
 
     connect(coreProcess, &CoreProcess::outputRead, this, &ConnectionSession::outputRead);
     connect(coreProcess, &CoreProcess::trafficTotals, this, &ConnectionSession::trafficTotals);
@@ -29,13 +35,14 @@ ConnectionSession::ConnectionSession(CoreProcess *coreProcess, QObject *parent)
     connect(coreProcess, &CoreProcess::connectionEstablished, this, [this]()
     {
         sessionState.connectionEstablished();
+        if (state() == ConnectionState::Running) stableTimer.start(60000);
         emit stateChanged(sessionState.state());
     });
     connect(coreProcess, &CoreProcess::finished,
             this, &ConnectionSession::handleCoreFinished);
     connect(&reconnectTimer, &QTimer::timeout, this, [this]()
     {
-        if (sessionState.state() != ConnectionState::Reconnecting)
+        if (!networkAvailable || sessionState.state() != ConnectionState::Reconnecting)
         {
             return;
         }
@@ -52,10 +59,41 @@ bool ConnectionSession::start(const ConnectionProfile &profile, const ReconnectP
         return false;
     }
 
+    restartOnRecovery = false;
     currentProfile = profile;
     emit stateChanged(sessionState.state());
     startCore();
     return true;
+}
+
+void ConnectionSession::setNetworkAvailable(bool available)
+{
+    if (available == networkAvailable) return;
+    networkAvailable = available;
+    if (!available)
+    {
+        restartOnRecovery = state() == ConnectionState::Running;
+        reconnectTimer.stop();
+    }
+    else if (restartOnRecovery || state() == ConnectionState::Reconnecting)
+    {
+        restartOnRecovery = false;
+        networkChanged();
+    }
+}
+
+void ConnectionSession::networkChanged()
+{
+    if (!networkAvailable) return;
+    if (state() == ConnectionState::Reconnecting)
+    {
+        reconnectTimer.start(sessionState.reconnectDelayMs());
+        return;
+    }
+    if (!sessionState.requestNetworkRestart()) return;
+    emit stateChanged(state());
+    restartDeadline.start(3000);
+    coreProcess->stop();
 }
 
 void ConnectionSession::stop()
@@ -127,11 +165,13 @@ void ConnectionSession::startCore()
 
 void ConnectionSession::handleCoreFinished()
 {
+    stableTimer.stop();
+    restartDeadline.stop();
     if (sessionState.processFinished() == ProcessFinishAction::Reconnect)
     {
         emit stateChanged(sessionState.state());
         emit reconnectScheduled(sessionState.reconnectDelayMs());
-        reconnectTimer.start(sessionState.reconnectDelayMs());
+        if (networkAvailable) reconnectTimer.start(sessionState.reconnectDelayMs());
         return;
     }
 

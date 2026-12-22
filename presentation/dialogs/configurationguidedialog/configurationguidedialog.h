@@ -23,7 +23,7 @@ public:
         const QSettings *settings
     );
 
-    void applyTo(QSettings &settings) const;
+    bool applyTo(QSettings &settings) const;
 
 private slots:
     void goBack();

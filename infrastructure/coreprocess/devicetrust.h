@@ -2,6 +2,7 @@
 #define DEVICETRUST_H
 
 #include <QString>
+#include <functional>
 
 class QObject;
 
@@ -13,7 +14,8 @@ void set(
     const QString &server,
     int port,
     const QString &profileId,
-    bool trusted
+    bool trusted,
+    std::function<void(const QString &error)> complete
 );
 }
 

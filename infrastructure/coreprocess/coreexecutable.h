@@ -1,14 +1,22 @@
-#ifndef COREEXECUTABLE_H
-#define COREEXECUTABLE_H
+#pragma once
 
-#include <QString>
+#include <QStringList>
+#include <functional>
 
 class QObject;
 
 namespace CoreExecutable
 {
 QString path();
-QString version(QObject *parent);
-}
 
-#endif // COREEXECUTABLE_H
+struct Result
+{
+    QByteArray output;
+    QByteArray diagnostics;
+    QString error;
+};
+
+using Completion = std::function<void(Result)>;
+void run(QObject *owner, const QString &program, const QStringList &arguments,
+         int timeoutMs, Completion complete);
+}
