@@ -66,7 +66,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/vpn-core"
           cd zju-core
-          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+          for target in windows/amd64 darwin/arm64; do
             os="${target%/*}"
             arch="${target#*/}"
             suffix=""
@@ -105,7 +105,7 @@ jobs:
           RELEASE_VERSION: ${{ needs.metadata.outputs.version }}
         run: |
           $VER = $env:RELEASE_VERSION.Substring(1)
-          cmake -DNIGHTLY_BUILD=OFF -DREL_VER="$VER" -DCMAKE_BUILD_TYPE=Release -S . -B build
+          cmake -A x64 -DNIGHTLY_BUILD=OFF -DREL_VER="$VER" -DCMAKE_BUILD_TYPE=Release -S . -B build
 
       - name: Build
         run: |
@@ -120,54 +120,6 @@ jobs:
         shell: pwsh
         run: |
           .\scripts\deploy-windows.ps1 -TargetName "${{ env.TARGET_NAME }}" -DisplayName "${{ env.DISPLAY_NAME }}" -BuildDir "build" -Architecture "amd64" -Nightly false -CorePath "vpn-core/zju-connect-windows-amd64.exe"
-          Compress-Archive -Path "${{ env.DISPLAY_NAME }}" -DestinationPath ${{ env.ARCHIVE_NAME }}.zip
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ env.ARCHIVE_NAME }}
-          path: ${{ env.ARCHIVE_NAME }}.zip
-
-  build-windows-arm64:
-    needs: [metadata, build-vpn-core]
-    runs-on: windows-11-arm
-    env:
-      ARCHIVE_NAME: ${{ github.event.repository.name }}-${{ needs.metadata.outputs.version }}-windows-arm64
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install host Qt
-        uses: jurplel/install-qt-action@v4
-        with:
-          version: ${{ env.QT_VERSION }}
-          host: 'windows_arm64'
-          target: 'desktop'
-          arch: 'win64_msvc2022_arm64'
-          modules: 'qt5compat qtpositioning qtwebchannel qtwebengine'
-          cache: 'true'
-          cache-key-prefix: 'install-qt-action-win64_msvc2022_arm64'
-          aqtsource: 'git+https://github.com/miurahr/aqtinstall.git'  # workaround for Qt6 WebEngine on Windows ARM64
-
-      - name: Configure
-        env:
-          RELEASE_VERSION: ${{ needs.metadata.outputs.version }}
-        run: |
-          $VER = $env:RELEASE_VERSION.Substring(1)
-          cmake -DNIGHTLY_BUILD=OFF -DREL_VER="$VER" -DCMAKE_BUILD_TYPE=Release -S . -B build
-
-      - name: Build
-        run: |
-          cmake --build build --target ${{ env.TARGET_NAME }} --config Release --parallel $(nproc)
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: vpn-core
-          path: vpn-core
-
-      - name: Download and copy files
-        shell: pwsh
-        run: |
-          .\scripts\deploy-windows.ps1 -TargetName "${{ env.TARGET_NAME }}" -DisplayName "${{ env.DISPLAY_NAME }}" -BuildDir "build" -Architecture "arm64" -Nightly false -CorePath "vpn-core/zju-connect-windows-arm64.exe"
           Compress-Archive -Path "${{ env.DISPLAY_NAME }}" -DestinationPath ${{ env.ARCHIVE_NAME }}.zip
 
       - name: Upload artifact
@@ -305,114 +257,13 @@ jobs:
         with:
           name: ${{ env.ARCHIVE_NAME }}
           path: ${{ env.ARCHIVE_NAME }}.dmg
-  build-linux-x64:
-    needs: [metadata, build-vpn-core]
-    runs-on: ubuntu-22.04
-    env:
-      ARCHIVE_NAME: ${{ github.event.repository.name }}-${{ needs.metadata.outputs.version }}-linux-x64
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install Qt
-        uses: jurplel/install-qt-action@v4
-        with:
-          version: ${{ env.QT_VERSION }}
-          host: 'linux'
-          target: 'desktop'
-          arch: 'linux_gcc_64'
-          modules: 'qt5compat qtpositioning qtserialport qtwebchannel qtwebengine'
-          cache: 'true'
-          cache-key-prefix: 'install-qt-action-linux_gcc_64'
-
-      - name: Configure
-        env:
-          RELEASE_VERSION: ${{ needs.metadata.outputs.version }}
-        run: |
-          cmake -DNIGHTLY_BUILD=OFF -DREL_VER="${RELEASE_VERSION#v}" -S . -B build
-
-      - name: Build
-        run: |
-          cmake --build build --target ${{ env.TARGET_NAME }} --parallel $(nproc)
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: vpn-core
-          path: vpn-core
-
-      - name: Download and copy files
-        env:
-          ZJU_CORE_PATH: ${{ github.workspace }}/vpn-core/zju-connect-linux-amd64
-        run: |
-          ./scripts/deploy-linux.sh "${{ env.TARGET_NAME }}" "${{ env.DISPLAY_NAME }}" "build" "x86_64" "false"
-          mv *.AppImage ${{ env.ARCHIVE_NAME }}.AppImage
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ env.ARCHIVE_NAME }}
-          path: ${{ env.ARCHIVE_NAME }}.AppImage
-
-  build-linux-arm64:
-    needs: [metadata, build-vpn-core]
-    runs-on: ubuntu-24.04-arm
-    env:
-      ARCHIVE_NAME: ${{ github.event.repository.name }}-${{ needs.metadata.outputs.version }}-linux-arm64
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libevent-2.1-7t64 libminizip1t64
-
-      - name: Install Qt
-        uses: jdpurcell/install-qt-action@v5
-        with:
-          version: ${{ env.QT_VERSION }}
-          host: 'linux_arm64'
-          target: 'desktop'
-          arch: 'linux_gcc_arm64'
-          modules: 'qt5compat qtpositioning qtserialport qtwebchannel qtwebengine'
-          cache: 'true'
-          cache-key-prefix: 'install-qt-action-linux_arm64'
-
-      - name: Configure
-        env:
-          RELEASE_VERSION: ${{ needs.metadata.outputs.version }}
-        run: |
-          cmake -DNIGHTLY_BUILD=OFF -DREL_VER="${RELEASE_VERSION#v}" -S . -B build
-
-      - name: Build
-        run: |
-          cmake --build build --target ${{ env.TARGET_NAME }} --parallel $(nproc)
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: vpn-core
-          path: vpn-core
-
-      - name: Download and copy files
-        env:
-          ZJU_CORE_PATH: ${{ github.workspace }}/vpn-core/zju-connect-linux-arm64
-        run: |
-          ./scripts/deploy-linux.sh "${{ env.TARGET_NAME }}" "${{ env.DISPLAY_NAME }}" "build" "arm64" "false"
-          mv *.AppImage ${{ env.ARCHIVE_NAME }}.AppImage
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ env.ARCHIVE_NAME }}
-          path: ${{ env.ARCHIVE_NAME }}.AppImage
 
   release:
     needs:
       - tests
       - metadata
       - build-windows-x64
-      - build-windows-arm64
       - build-macos-arm64
-      - build-linux-x64
-      - build-linux-arm64
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -434,10 +285,7 @@ jobs:
           set -euo pipefail
           assets=(
             "release-assets/$PREFIX-windows-x64.zip"
-            "release-assets/$PREFIX-windows-arm64.zip"
             "release-assets/$PREFIX-macos-arm64.dmg"
-            "release-assets/$PREFIX-linux-x64.AppImage"
-            "release-assets/$PREFIX-linux-arm64.AppImage"
           )
           for asset in "${assets[@]}"; do
             test -s "$asset" || { echo "Missing release asset: $asset" >&2; exit 1; }

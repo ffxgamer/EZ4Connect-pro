@@ -11,27 +11,21 @@ permissions:
 
 jobs:
   desktop:
+    name: ${{ matrix.platform }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-22.04
-            host: linux
-            arch: linux_gcc_64
-            modules: qt5compat qtpositioning qtserialport qtwebchannel qtwebengine
-          - os: macos-15
-            host: mac
-            arch: clang_64
-            modules: qt5compat qtpositioning qtwebchannel qtwebengine
-          - os: windows-latest
+          - platform: windows-x64
+            os: windows-latest
             host: windows
             arch: win64_msvc2022_64
-            modules: qt5compat qtpositioning qtwebchannel qtwebengine
-          - os: windows-11-arm
-            host: windows_arm64
-            arch: win64_msvc2022_arm64
-            modules: qt5compat qtpositioning qtwebchannel qtwebengine
-            aqtsource: git+https://github.com/miurahr/aqtinstall.git
+            cmake_args: '-A x64'
+          - platform: macos-arm64
+            os: macos-latest
+            host: mac
+            arch: clang_64
+            cmake_args: '-DCMAKE_OSX_ARCHITECTURES=arm64'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -42,12 +36,11 @@ jobs:
           target: desktop
           host: ${{ matrix.host }}
           arch: ${{ matrix.arch }}
-          modules: ${{ matrix.modules }}
-          aqtsource: ${{ matrix.aqtsource }}
+          modules: qt5compat qtpositioning qtwebchannel qtwebengine
           cache: true
           cache-key-prefix: install-qt-action-${{ matrix.arch }}
       - name: Configure
-        run: cmake -S . -B build -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build ${{ matrix.cmake_args }} -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
       - name: Build client and tests
         run: cmake --build build --config Release --parallel 3
       - name: Run tests

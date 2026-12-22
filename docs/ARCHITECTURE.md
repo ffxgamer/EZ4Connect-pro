@@ -53,7 +53,7 @@ cmake --build build/release --config Release --parallel
 ctest --test-dir build/release -C Release --output-on-failure --timeout 60
 ```
 
-提交到 master 或创建 PR 时，测试工作流在 Linux、macOS 和 Windows 上构建客户端并运行 CTest。标签发布还会核对补丁标记、运行核心的流量统计与终止错误测试，桌面测试通过后才能发布。发布清单 `updates/latest.json` 随正式发布生成。
+推送到 `master` 或创建 PR 时，GitHub Actions 仅构建 Windows x64 和 macOS ARM64 客户端并运行 CTest。Windows 还会验证部署 Qt 库后的启动和退出。推送 `v*` 标签时复用上述测试，检查核心补丁并仅为这两个目标编译 VPN 核心。测试通过后发布 Windows ZIP 和 macOS DMG，随后生成 macOS 更新清单 `updates/latest.json`。
 
 ### WebEngine 取舍
 

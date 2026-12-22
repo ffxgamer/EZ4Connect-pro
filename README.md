@@ -6,7 +6,7 @@ EZ4Connect Pro 基于 [EZ4Connect](https://github.com/chenx-dust/EZ4Connect)，�
 
 ## 使用方式
 
-从 [Releases](https://github.com/ffxgamer/EZ4Connect-pro/releases/latest) 下载对应系统和处理器的安装包；macOS 仅提供 Apple 芯片版。macOS 用户打开 DMG 后将应用拖入「应用程序」；Windows 用户解压 ZIP 后运行程序；Linux 用户为 AppImage 添加执行权限后运行。
+从 v1.3.0 起，[Releases](https://github.com/ffxgamer/EZ4Connect-pro/releases/latest) 仅提供 Windows x64 和 macOS ARM64（Apple 芯片）安装包。Windows 用户解压 ZIP 后运行程序。macOS 用户打开 DMG 后将应用拖入「应用程序」。
 
 首次使用时，跟随配置引导填写服务器地址、账号和密码，或在「设置」中配置。选好配置后，点击「连接服务器」。VPN 连接成功后，可点击「设置系统代理」，也可在设置中开启自动设置系统代理。若原连接的代理清除失败，应用会暂停切换。请先点击「清除系统代理」，再重新连接。
 
