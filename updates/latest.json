@@ -1,10 +1,10 @@
 {
-  "version": "v1.1.0",
+  "version": "v1.3.0",
   "assets": {
     "macos-arm64": {
-      "url": "https://github.com/ffxgamer/EZ4Connect-pro/releases/download/v1.1.0/EZ4Connect-pro-v1.1.0-macos-arm64.dmg",
-      "sha256": "eeb0151e4b2f27322879459bbd44193626619ce6399f02c3585aeb8ba97922fd",
-      "size": 140179419
+      "url": "https://github.com/ffxgamer/EZ4Connect-pro/releases/download/v1.3.0/EZ4Connect-pro-v1.3.0-macos-arm64.dmg",
+      "sha256": "aea376c1b776a4f84b2458858b40ce25125048c0b093f367d682196076c21009",
+      "size": 151087027
     }
   }
 }
