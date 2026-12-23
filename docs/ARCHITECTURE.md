@@ -55,6 +55,8 @@ ctest --test-dir build/release -C Release --output-on-failure --timeout 60
 
 推送到 `master` 或创建 PR 时，GitHub Actions 仅构建 Windows x64 和 macOS ARM64 客户端并运行 CTest。Windows 还会验证部署 Qt 库后的启动和退出。推送 `v*` 标签时复用上述测试，检查核心补丁并仅为这两个目标编译 VPN 核心。测试通过后发布 Windows ZIP 和 macOS DMG，随后生成 macOS 更新清单 `updates/latest.json`。
 
+macOS 工作流在 Intel 执行机上交叉编译 ARM64 客户端，并用 `lipo` 核对架构。推送检查通过 `EZ4CONNECT_HOST_TESTS=ON` 让测试程序在 Intel 上原生运行。该选项默认关闭。在 Apple 芯片的 Mac 上按上面的命令构建即可原生运行 ARM64 测试。
+
 ### WebEngine 取舍
 
 v1.3.0 保留 Qt WebEngine 以支持内嵌 SSO。macOS arm64 的本地部署包约 343 MiB，其中 QtWebEngineCore.framework 约 279 MiB。在同一台机器上，使用 Qt 6.10.3 的离屏空窗口对照程序，预热一次后取 7 次运行的中位数。链接基础 Widgets 组件时，峰值常驻内存约 17.5 MiB，运行耗时约 0.02 秒。链接包含 WebEngine 的组件并引用 QWebEngineView 元对象时，对应值约为 29.5 MiB 和 0.04 秒。实验没有创建网页或完成登录，不能据此推算实际 SSO 的资源消耗或完整客户端的启动时间。

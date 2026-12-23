@@ -150,6 +150,14 @@ target_link_libraries(${PROJECT_NAME}
 include(CTest)
 
 if(BUILD_TESTING)
+    if(APPLE)
+        option(EZ4CONNECT_HOST_TESTS "Build tests for the host CPU when cross-compiling the macOS app" OFF)
+        if(EZ4CONNECT_HOST_TESTS)
+            # The client and SingleApplication targets already have their target architecture.
+            set(CMAKE_OSX_ARCHITECTURES "${CMAKE_HOST_SYSTEM_PROCESSOR}")
+        endif()
+    endif()
+
     add_executable(profilesecrets_test
         tests/profilesecrets_test.cpp
         infrastructure/settings/profilesecrets.cpp

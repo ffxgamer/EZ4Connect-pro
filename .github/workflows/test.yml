@@ -22,10 +22,11 @@ jobs:
             arch: win64_msvc2022_64
             cmake_args: '-A x64'
           - platform: macos-arm64
-            os: macos-latest
+            # Use the same cross-build host as the release job. Only tests run on Intel.
+            os: macos-15-intel
             host: mac
             arch: clang_64
-            cmake_args: '-DCMAKE_OSX_ARCHITECTURES=arm64'
+            cmake_args: '-DCMAKE_OSX_ARCHITECTURES=arm64 -DEZ4CONNECT_HOST_TESTS=ON'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -43,8 +44,14 @@ jobs:
         run: cmake -S . -B build ${{ matrix.cmake_args }} -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
       - name: Build client and tests
         run: cmake --build build --config Release --parallel 3
+      - name: Verify macOS client architecture
+        if: runner.os == 'macOS'
+        run: |
+          arch=$(lipo -archs build/EZ4Connect.app/Contents/MacOS/EZ4Connect)
+          echo "Client architecture: $arch"
+          test "$arch" = arm64
       - name: Run tests
-        run: ctest --test-dir build --build-config Release --timeout 60 --output-on-failure
+        run: ctest --test-dir build --build-config Release --timeout 60 --output-on-failure --no-tests=error
       - name: Smoke test Windows client with deployed Qt libraries
         if: runner.os == 'Windows'
         shell: pwsh
